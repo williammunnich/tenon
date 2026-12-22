@@ -141,7 +141,13 @@ impl FromWire for Part {
 
         fn parse(input: &[u8]) -> IResult<&[u8], (PartMeta, usize, Vec<u8>)> {
             let (input, _) = tag(b"Pb")(input)?;
-            let (input, meta) = PartMeta::from_wire_partial(input).unwrap(); // TODO TODO TODO
+            // tenon (fork) change, 2026-12-21: upstream called .unwrap() here, so a
+            // damaged or foreign QR code that happens to start with "Pb" crashed
+            // the program. In the browser a crash kills the whole session, so
+            // return a normal parse error instead.
+            let (input, meta) = PartMeta::from_wire_partial(input).map_err(|_| {
+                nom::Err::Error(nom::error::Error::new(input, nom::error::ErrorKind::Verify))
+            })?;
             let (input, part_idx) = varuint_nom::usize(input)?;
             // TODO: Is this correct?
             let (input, data) = (&input[0..0], input.to_vec());

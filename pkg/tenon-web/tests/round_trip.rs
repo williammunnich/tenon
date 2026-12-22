@@ -1,0 +1,198 @@
+//! round_trip.rs: tests for `tenon_web::session`, run with `cargo test`.
+//!
+//! Project: tenon (fork of paperback).
+//!
+//! These tests use the public functions the same way the web page does. They
+//! check the promises the README makes: enough shards recover the secret, too
+//! few do not, wrong or mixed pages are refused, and QR codes survive being
+//! drawn and read back.
+//!
+//! @author Claude (Anthropic), written for and prompted by William Munnich
+//! @date Last edited 2026-12-21
+
+use tenon_web::session::{
+    generate_secret, handoff_main, handoff_shard, make_backup, qr_luma, qr_svg, scan_luma,
+    self_test, MadeBackup, Receiver, Recovery, Scanned, MAX_SECRET_BYTES,
+};
+
+/// Feeds the main document and the chosen shards into a new recovery.
+///
+/// @param backup The backup to recover from.
+/// @param shard_indexes Which shards to scan and unlock.
+/// @return The recovery, ready for `recover()`.
+fn recovery_with(backup: &MadeBackup, shard_indexes: &[usize]) -> Recovery {
+    let mut recovery = Recovery::new();
+    for payload in &backup.main_qr_payloads {
+        recovery.add_text(payload).expect("main part accepted");
+    }
+    for &index in shard_indexes {
+        let shard = &backup.shards[index];
+        recovery
+            .add_text(&shard.qr_payload)
+            .expect("shard accepted");
+        recovery
+            .unlock_shard(&shard.checksum, &shard.codewords.join(" "))
+            .expect("codewords accepted");
+    }
+    recovery
+}
+
+/// Every pair of shards from a 2-of-3 split recovers the secret.
+#[test]
+fn every_quorum_recovers() {
+    let secret = b"correct horse battery staple";
+    let backup = make_backup(secret, 2, 3, false).unwrap();
+    assert_eq!(backup.shards.len(), 3);
+    for pair in [[0, 1], [0, 2], [1, 2]] {
+        assert_eq!(recovery_with(&backup, &pair).recover().unwrap(), secret);
+    }
+}
+
+/// One shard of a 2-of-3 split is refused.
+#[test]
+fn too_few_shards_are_refused() {
+    let backup = make_backup(b"secret", 2, 3, false).unwrap();
+    let recovery = recovery_with(&backup, &[0]);
+    assert!(!recovery.status().ready);
+    assert!(recovery.recover().is_err());
+}
+
+/// A sealed backup still recovers normally.
+#[test]
+fn sealed_backup_recovers() {
+    let backup = make_backup(b"sealed secret", 3, 3, true).unwrap();
+    assert_eq!(
+        recovery_with(&backup, &[0, 1, 2]).recover().unwrap(),
+        b"sealed secret"
+    );
+}
+
+/// Wrong codewords do not unlock a shard, and the shard stays waiting.
+#[test]
+fn wrong_codewords_are_refused() {
+    let backup = make_backup(b"secret", 2, 2, false).unwrap();
+    let mut recovery = Recovery::new();
+    recovery.add_text(&backup.shards[0].qr_payload).unwrap();
+    let other_words = backup.shards[1].codewords.join(" ");
+    assert!(recovery
+        .unlock_shard(&backup.shards[0].checksum, &other_words)
+        .is_err());
+    assert_eq!(recovery.status().locked_shards.len(), 1);
+}
+
+/// A shard from a different backup is refused when it is unlocked.
+#[test]
+fn shard_from_another_backup_is_refused() {
+    let ours = make_backup(b"ours", 2, 2, false).unwrap();
+    let theirs = make_backup(b"theirs", 2, 2, false).unwrap();
+    let mut recovery = recovery_with(&ours, &[0]);
+    let foreign = &theirs.shards[0];
+    recovery.add_text(&foreign.qr_payload).unwrap();
+    assert!(recovery
+        .unlock_shard(&foreign.checksum, &foreign.codewords.join(" "))
+        .is_err());
+    assert!(recovery.recover().is_err());
+}
+
+/// Scanning the same code twice is reported and not counted twice.
+#[test]
+fn duplicates_are_reported() {
+    let backup = make_backup(b"secret", 2, 2, false).unwrap();
+    let mut recovery = Recovery::new();
+    let shard = &backup.shards[0];
+    assert!(matches!(
+        recovery.add_text(&shard.qr_payload).unwrap(),
+        Scanned::Shard { .. }
+    ));
+    assert_eq!(
+        recovery.add_text(&shard.qr_payload).unwrap(),
+        Scanned::Duplicate
+    );
+    assert_eq!(recovery.status().locked_shards.len(), 1);
+}
+
+/// Text that is not ours gives an error instead of a crash.
+#[test]
+fn foreign_text_is_refused() {
+    let mut recovery = Recovery::new();
+    for text in ["", "https://example.com", "9123456789", "Pb", "TENON1 S x"] {
+        assert!(recovery.add_text(text).is_err(), "accepted {:?}", text);
+    }
+}
+
+/// The largest allowed secret splits into several QR codes and recovers;
+/// one byte more is refused.
+#[test]
+fn size_limits() {
+    let secret = vec![0x5a; MAX_SECRET_BYTES];
+    let backup = make_backup(&secret, 2, 2, false).unwrap();
+    assert!(backup.main_qr_payloads.len() > 1);
+    assert_eq!(recovery_with(&backup, &[0, 1]).recover().unwrap(), secret);
+
+    assert!(make_backup(&vec![0; MAX_SECRET_BYTES + 1], 2, 2, false).is_err());
+    assert!(make_backup(b"", 2, 2, false).is_err());
+    assert!(make_backup(b"x", 3, 2, false).is_err());
+    assert!(make_backup(b"x", 0, 2, false).is_err());
+}
+
+/// Every QR text of a backup survives being drawn as a picture and read back.
+#[test]
+fn qr_codes_read_back() {
+    let backup = make_backup(&vec![7u8; 1500], 2, 2, false).unwrap();
+    let mut texts = backup.main_qr_payloads.clone();
+    texts.push(backup.shards[0].qr_payload.clone());
+    texts.push(handoff_shard(&backup.shards[0]));
+    for text in texts {
+        let (pixels, width, height) = qr_luma(&text, 3).unwrap();
+        assert_eq!(scan_luma(&pixels, width, height), vec![text.clone()]);
+        assert!(qr_svg(&text).unwrap().starts_with("<svg"));
+    }
+}
+
+/// A shard handed off phone to phone becomes a PDF, and the main document too.
+#[test]
+fn handoff_builds_pdfs() {
+    let backup = make_backup(&vec![1u8; 2000], 2, 3, false).unwrap();
+
+    let mut receiver = Receiver::new();
+    let shard = receiver
+        .add_text(&handoff_shard(&backup.shards[1]))
+        .unwrap()
+        .expect("one code is a whole shard");
+    assert_eq!(shard.kind, "key_shard");
+    assert!(shard.file_name.contains(&backup.shards[1].id));
+    assert!(shard.pdf.starts_with(b"%PDF"));
+
+    let mut receiver = Receiver::new();
+    let mut main = None;
+    // Reverse order: codes may be scanned in any order.
+    for code in handoff_main(&backup).iter().rev() {
+        main = receiver.add_text(code).unwrap();
+    }
+    let main = main.expect("all codes scanned");
+    assert_eq!(main.kind, "main_document");
+    assert!(main.file_name.contains(&backup.document_id));
+
+    assert!(Receiver::new().add_text("9123").is_err());
+}
+
+/// Generated secrets are 43 characters, differ every time, and accept input.
+#[test]
+fn generated_secrets_are_fresh() {
+    let first = generate_secret(b"").unwrap();
+    let second = generate_secret(b"").unwrap();
+    let third = generate_secret(&[1, 2, 3]).unwrap();
+    assert_eq!(first.len(), 43);
+    assert_ne!(first, second);
+    assert_ne!(second, third);
+    assert!(first
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+}
+
+/// The built-in self test (the one the web page offers) passes.
+#[test]
+fn built_in_self_test_passes() {
+    let report = self_test().unwrap();
+    assert!(report.starts_with("OK"), "{}", report);
+}

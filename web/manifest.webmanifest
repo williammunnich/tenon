@@ -1,0 +1,13 @@
+{
+  "name": "tenon",
+  "short_name": "tenon",
+  "description": "Split a secret into paper key shards. Runs only on this device.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f4ef",
+  "theme_color": "#1f3a34",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

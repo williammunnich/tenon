@@ -1,0 +1,163 @@
+<!doctype html>
+<!--
+  index.html: the single page of the tenon web app.
+
+  Project: tenon (fork of paperback). Splits a secret into paper "key shards"
+  and puts them back together, entirely inside this page. Nothing is sent to
+  any server and nothing is stored on the device.
+
+  How the pieces fit:
+    index.html  this file: the screens (Split, Receive, Recover, Check)
+    style.css   how it looks
+    app.js      what the buttons do
+    pkg/        the Rust code compiled to WebAssembly (made by build.sh)
+    sw.js       keeps a copy of these files so the app opens with no network
+
+  @author Claude (Anthropic), written for and prompted by William Munnich
+  @date Last edited 2026-12-21
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!--
+    Content Security Policy: the browser itself enforces these limits.
+    - Scripts, styles and data may only come from this app's own files.
+    - "connect-src 'self'" means the page can fetch its own files (the .wasm)
+      and nothing else, so no code here can send a secret anywhere.
+    - 'wasm-unsafe-eval' is the standard permission needed to run WebAssembly.
+  -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#1f3a34">
+  <title>tenon</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>tenon</h1>
+    <p class="tagline">Split a secret into paper key shards. Runs only on this device.</p>
+    <p id="online-warning" class="warning" hidden>This device is online. Turn on airplane mode before you enter a real secret.</p>
+    <p id="load-error" class="error" hidden></p>
+  </header>
+
+  <nav id="tabs" aria-label="Sections">
+    <button type="button" data-tab="split" class="active">Split</button>
+    <button type="button" data-tab="receive">Receive</button>
+    <button type="button" data-tab="recover">Recover</button>
+    <button type="button" data-tab="check">Check</button>
+  </nav>
+
+  <main>
+    <!-- SPLIT: turn one secret into a main document and key shards -->
+    <section id="tab-split">
+      <h2>1. The secret</h2>
+      <label for="secret-input">Type or paste the secret, or make a new one below.</label>
+      <textarea id="secret-input" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+      <p id="secret-size" class="hint"></p>
+
+      <details id="generate-box">
+        <summary>Make a new random secret together</summary>
+        <p>Each person scribbles in the box. The scribbles are mixed with this device's own random numbers, so everyone's input is in the result and it can only get more random.</p>
+        <canvas id="scribble-pad" width="600" height="260" aria-label="Scribble here"></canvas>
+        <p id="scribble-count" class="hint">0 points collected.</p>
+        <button type="button" id="scribble-clear" class="secondary">Clear</button>
+        <button type="button" id="generate-button">Make secret</button>
+        <p class="hint">A new secret protects nothing until you set it as the password of the thing you are protecting.</p>
+      </details>
+
+      <h2>2. The shards</h2>
+      <div class="row">
+        <label>Shards to make <input type="number" id="shard-count" min="1" max="32" value="3" inputmode="numeric"></label>
+        <label>Needed to recover <input type="number" id="quorum-size" min="1" max="32" value="2" inputmode="numeric"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="sealed"> Sealed: no extra shards can ever be made for this split</label>
+      <button type="button" id="split-button">Split</button>
+      <p id="split-error" class="error" hidden></p>
+
+      <div id="split-result" hidden>
+        <h2>3. Hand out</h2>
+        <p>Backup <strong id="result-id"></strong>: any <strong id="result-quorum"></strong> key shards plus the main document recover the secret.</p>
+        <ul id="result-list" class="items"></ul>
+        <p class="hint">A hand-off code is a whole key shard. Show it only to the person who will hold it.</p>
+        <button type="button" id="forget-split" class="danger">Finish and forget everything</button>
+      </div>
+    </section>
+
+    <!-- RECEIVE: a holder scans their shard off the dealer's screen -->
+    <section id="tab-receive" hidden>
+      <h2>Receive a document</h2>
+      <p>Scan the hand-off code on the other device. This device builds the PDF itself; nothing travels over a network.</p>
+      <div id="receive-scanner"></div>
+      <p id="receive-status" class="hint"></p>
+      <p id="receive-error" class="error" hidden></p>
+      <ul id="receive-list" class="items"></ul>
+    </section>
+
+    <!-- RECOVER: scan the pages, type the codewords, get the secret back -->
+    <section id="tab-recover" hidden>
+      <h2>1. Scan the pages</h2>
+      <p>Scan every QR code on the main document, and the "Shard" code on each key shard, in any order.</p>
+      <div id="recover-scanner"></div>
+      <details>
+        <summary>No camera? Paste the text instead</summary>
+        <textarea id="recover-paste" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        <button type="button" id="recover-paste-button" class="secondary">Add</button>
+      </details>
+      <p id="recover-message" class="hint"></p>
+      <p id="recover-error" class="error" hidden></p>
+
+      <h2>2. Progress</h2>
+      <ul id="recover-status" class="items"></ul>
+      <div id="recover-locked"></div>
+
+      <h2>3. The secret</h2>
+      <button type="button" id="recover-button" disabled>Recover the secret</button>
+      <div id="recover-result" hidden>
+        <textarea id="recover-output" rows="4" readonly></textarea>
+        <button type="button" id="recover-copy" class="secondary">Copy</button>
+        <button type="button" id="recover-save" class="secondary">Save as file</button>
+      </div>
+      <button type="button" id="forget-recover" class="danger">Forget everything</button>
+    </section>
+
+    <!-- CHECK: prove this copy of the app works, and say what it is -->
+    <section id="tab-check" hidden>
+      <h2>Check this copy</h2>
+      <p>Runs the whole process with a throwaway secret: split, draw QR codes, read them back, recover, and refuse wrong input.</p>
+      <button type="button" id="selftest-button">Run self test</button>
+      <p id="selftest-result" class="hint"></p>
+
+      <h2>What this is</h2>
+      <ul>
+        <li>A fork of <strong>paperback</strong> by Aleksa Sarai. The cryptography is paperback's, unchanged. Documents made here can be read by paperback and the other way round.</li>
+        <li>Free software under the GNU GPL, version 3 or later. No warranty.</li>
+        <li>Not audited. The paper format is experimental and may change: keep a copy of this exact version with your shards.</li>
+        <li>Written with an AI assistant (Claude, by Anthropic), prompted and directed by William Munnich. See AI-DISCLOSURE.md in the source.</li>
+      </ul>
+      <h2>What it does not protect against</h2>
+      <ul>
+        <li>A phone or browser that is already compromised. For high-value secrets use an offline computer.</li>
+        <li>The person who runs "Split" sees the whole secret.</li>
+        <li>Anyone who photographs a key shard page has that shard.</li>
+      </ul>
+      <p class="hint">Version <span id="version"></span></p>
+    </section>
+  </main>
+
+  <!-- Full-screen QR code for a hand-off. Filled in by app.js. -->
+  <div id="overlay" hidden>
+    <p id="overlay-title"></p>
+    <div id="overlay-qr"></div>
+    <p id="overlay-step" class="hint"></p>
+    <div class="row">
+      <button type="button" id="overlay-next" class="secondary" hidden>Next code</button>
+      <button type="button" id="overlay-close">Done</button>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

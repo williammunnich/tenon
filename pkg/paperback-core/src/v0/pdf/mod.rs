@@ -17,6 +17,8 @@
  */
 
 pub mod generate;
+// tenon (fork) addition, 2026-12-21: exposes the text inside the QR codes.
+pub mod payloads;
 pub mod qr;
 
 pub use generate::ToPdf;

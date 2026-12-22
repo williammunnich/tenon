@@ -1,0 +1,46 @@
+# Decisions
+
+Bigger choices, with the date, the reason, and what was rejected. Newest first.
+
+## 2026-12-21 · Scribbles are mixed with system randomness, never used alone
+
+- **Decided:** "Make a new random secret together" computes `SHA-256(label ‖ 32 system-random bytes ‖ scribble data)`.
+- **Why:** William asked for each person to scribble so the key is "very random". Scribbles feel random but carry far less randomness than a 256-bit key needs. Mixing means the result is at least as strong as the device's generator, the scribbles can only add, and each person can see their input went in.
+- **Scope:** this makes the *secret*. The keys paperback generates internally (document key, signing key, Shamir coefficients) still come only from the system generator; changing that would mean changing upstream's cryptography.
+- **Rejected:** deriving the secret from scribbles alone.
+
+## 2026-12-21 · Proximity is screen-to-camera, not Bluetooth
+
+- **Decided:** shards go from the splitting phone to each holder's phone by showing a QR code that the holder scans ("hand-off"). The share sheet (AirDrop, Quick Share) is the second route, for the finished PDF.
+- **Why:** William asked for proximity transfer, Bluetooth if possible. A web page cannot do it: iPhone browsers have no Web Bluetooth, and where it exists (Chrome on Android and desktop) a page can only connect *to* a Bluetooth device, not act as one, so two pages cannot find each other. Web NFC is Android-only and reads tags, not phones. Screen-to-camera works on every phone, needs no radio at all, and is visibly local. (From Claude's knowledge of the browser APIs on 2026-12-21; not re-checked against current browser documentation.)
+- **Rejected:** Web Bluetooth, Web NFC; WebRTC between phones (needs a signalling step and a network).
+
+## 2026-12-21 · A static web app, no server; the hotspot idea dropped
+
+- **Decided:** one static page plus WebAssembly, installable as a progressive web app, working offline.
+- **Why:** the first idea was one phone acting as hotspot and web server for the others. A browser cannot run a web server, so that needs a native app; and pages served from a plain `http://` address on a local network are not a "secure context", so the camera and offline mode would not work. William dropped the idea the same day.
+- **Rejected:** native apps (two code bases, app stores, harder for others to inspect); a hosted service that handles secrets.
+
+## 2026-12-21 · Fork paperback, keep its format and cryptography unchanged
+
+- **Decided:** build on paperback (GPL-3.0-or-later) and touch its library as little as possible (see `CHANGES-FROM-UPSTREAM.md`).
+- **Why:** paperback already does what was wanted on paper: quorum shards, signed pages that detect a wrong or forged shard, PDFs with QR codes. Keeping the format means the upstream command-line tool can recover tenon documents, so a secret never depends on this web app alone.
+- **Cost accepted:** paperback's v0 format is marked experimental upstream and has no tagged release.
+- **Rejected:** writing new cryptography; using `ssss` (a bad share fails silently).
+
+## 2026-12-21 · QR codes are read in Rust
+
+- **Decided:** the `rqrr` library, compiled into the WebAssembly file, reads QR codes from camera frames.
+- **Why:** the browser's built-in `BarcodeDetector` is missing on iPhones, and a JavaScript QR library would be the app's only JavaScript dependency. One Rust reader behaves the same everywhere and is covered by the tests.
+
+## 2026-12-21 · Limits
+
+- Secret: at most 4096 bytes. Each ~900 bytes adds a dense QR code to the main document; more than a few is slow to scan by phone.
+- Shards: at most 32 per split. A sanity limit for the screen.
+
+## Open
+
+- Name: "tenon" is a working name; not checked against existing projects or trademarks.
+- Where the fork is published and where the app is hosted.
+- Not yet tried on real phones.
+- Reading a saved PDF file directly on the same phone (today: scan it from paper or another screen, or use a photo).

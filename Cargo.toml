@@ -38,6 +38,8 @@ lto = true
 [workspace]
 members = [
 	"pkg/paperback-core",
+	# tenon (fork) addition: the browser app's Rust code.
+	"pkg/tenon-web",
 ]
 
 [dependencies]

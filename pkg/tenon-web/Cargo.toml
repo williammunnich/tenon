@@ -1,0 +1,52 @@
+# tenon-web: the Rust code of the tenon browser app.
+#
+# Project: tenon, a fork of paperback (https://github.com/cyphar/paperback).
+# This crate wraps the upstream `paperback-core` library so it can run inside a
+# web page as WebAssembly, and adds QR code reading from camera pictures.
+#
+# @author Claude (Anthropic), written for and prompted by William Munnich
+# @date Last edited 2026-12-21
+#
+# License: GPL-3.0-or-later, the same as paperback.
+
+[package]
+name = "tenon-web"
+version = "0.1.0"
+authors = ["William Munnich", "Claude (Anthropic)"]
+license = "GPL-3.0-or-later"
+description = "Browser (WebAssembly) front end for paperback-style paper key shards."
+edition = "2021"
+publish = false
+
+[lib]
+# cdylib: the WebAssembly file the browser loads.
+# rlib: lets `cargo test` and the tests in tests/ use the same code natively.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+"paperback-core" = { path = "../paperback-core" }
+multibase = "^0.9"
+# Reads QR codes out of a greyscale picture. Pure Rust, no image-file support
+# needed (the browser hands us raw pixels), so default features are off.
+rqrr = { version = "^0.11", default-features = false }
+# Draws QR codes for the built-in self test. Same version as paperback-core.
+qrcode = { version = "^0.14", default-features = false }
+# For "generate a new secret": system random bytes and the SHA-256 hash.
+# Both are already used inside paperback-core; these lines only make them
+# available to this crate directly.
+getrandom = "^0.2"
+sha2 = "^0.10"
+serde = { version = "^1", features = ["derive"] }
+
+# Only needed when building for the browser.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Turns results into JSON text for the web page.
+serde_json = "^1"
+# Must be the same version as the wasm-bindgen command-line tool (see build.sh).
+wasm-bindgen = "=0.2.130"
+# Shows Rust panics in the browser console instead of "unreachable executed".
+console_error_panic_hook = "^0.1"
+# paperback-core uses the `rand` crate (getrandom 0.2). In a browser,
+# getrandom must be told to use the browser's crypto.getRandomValues(); that is
+# what the "js" feature does. Without it the build fails on purpose.
+getrandom = { version = "^0.2", features = ["js"] }
