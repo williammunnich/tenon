@@ -140,6 +140,14 @@ struct ShardSummary<'a> {
     checksum: &'a str,
 }
 
+/// One line of a verification report, for the page.
+#[derive(Serialize)]
+struct CheckLine<'a> {
+    name: &'a str,
+    ok: bool,
+    detail: &'a str,
+}
+
 /// What the page needs to know about a finished backup (no secret data).
 #[derive(Serialize)]
 struct BackupSummary<'a> {
@@ -190,6 +198,25 @@ impl BackupSet {
         session::make_break_glass(secret)
             .map(|inner| BackupSet { inner })
             .map_err(js_error)
+    }
+
+    /// Proves that this set works: reads every code back, opens every shard
+    /// and recovers the secret with each group of shards.
+    /// See `session::verify_backup`.
+    ///
+    /// @param secret The secret this set was made from.
+    /// @return JSON: a list of {name, ok, detail}. All ok means it works.
+    pub fn verify(&self, secret: &[u8]) -> String {
+        let checks = session::verify_backup(&self.inner, secret);
+        let lines: Vec<CheckLine> = checks
+            .iter()
+            .map(|check| CheckLine {
+                name: &check.name,
+                ok: check.ok,
+                detail: &check.detail,
+            })
+            .collect();
+        json(&lines)
     }
 
     /// Describes the backup for the screen.

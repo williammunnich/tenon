@@ -136,16 +136,42 @@ function addPdfButtons(item, getBytes, fileName) {
 /* ------------------------------------------------------------------ */
 
 /**
+ * Picture sizes the scanner tries, as fractions of the normal size.
+ * Why: the QR reader sometimes misses a dense code (a key shard's) at one
+ * size and reads it at another; this was seen with page pictures at 150 and
+ * 200 dots per inch on 2026-12-21. A photo is tried at every size; the live
+ * camera uses one size per look, in turn.
+ */
+const SCAN_SHRINKS = [1, 0.8, 0.65, 0.5, 0.9, 0.72];
+
+/**
+ * For photos: the longest side is brought down to this many pixels at most.
+ * Larger than the live camera's limit because a photo is read only once, so
+ * it may take a second, and because a dense key shard code needs about 6
+ * picture dots per QR square to be read reliably (measured 2026-12-21: page
+ * pictures below about 210 dots per inch were hit-or-miss, above always read).
+ */
+const PHOTO_MAX_SIDE = 2800;
+
+/**
+ * Sizes a photo is tried at. The values above 1 enlarge a small picture
+ * (a screenshot, a low-resolution scan), which often makes a code readable.
+ */
+const PHOTO_SCALES = [1, 0.8, 0.65, 0.5, 1.5, 2, 1.25, 1.75, 0.9];
+
+/**
  * Reads QR codes from a picture source by drawing it on a canvas.
  * @param {CanvasImageSource} source - A video element or an image.
  * @param {number} width - Source width in pixels.
  * @param {number} height - Source height in pixels.
  * @param {HTMLCanvasElement} canvas - A scratch canvas, reused between calls.
+ * @param {number} [shrink] - Extra scaling (see SCAN_SHRINKS and PHOTO_SCALES).
+ * @param {number} [maxSide] - The longest side is first brought down to this many pixels.
  * @returns {string[]} The texts of the QR codes found.
  */
-function readCodes(source, width, height, canvas) {
+function readCodes(source, width, height, canvas, shrink = 1, maxSide = SCAN_MAX_SIDE) {
   if (!width || !height) return [];
-  const scale = Math.min(1, SCAN_MAX_SIDE / Math.max(width, height));
+  const scale = Math.min(1, maxSide / Math.max(width, height)) * shrink;
   canvas.width = Math.round(width * scale);
   canvas.height = Math.round(height * scale);
   const context = canvas.getContext("2d", { willReadFrequently: true });
@@ -180,6 +206,8 @@ function createScanner(container, onText) {
   container.append(startButton, photoButton, photoInput, video, note);
 
   let stream = null;
+  /** Which entry of SCAN_SHRINKS the live camera uses next. */
+  let tick = 0;
   let timer = null;
   // The same code stays in view for many frames; report each text only once
   // until a different one is seen.
@@ -223,7 +251,8 @@ function createScanner(container, onText) {
     await video.play();
     startButton.textContent = "Stop camera";
     timer = setInterval(() => {
-      for (const text of readCodes(video, video.videoWidth, video.videoHeight, canvas)) {
+      tick = (tick + 1) % SCAN_SHRINKS.length;
+      for (const text of readCodes(video, video.videoWidth, video.videoHeight, canvas, SCAN_SHRINKS[tick])) {
         if (text !== lastText) {
           lastText = text;
           onText(text);
@@ -239,7 +268,15 @@ function createScanner(container, onText) {
     photoInput.value = "";
     if (!file) return;
     const bitmap = await createImageBitmap(file);
-    const texts = readCodes(bitmap, bitmap.width, bitmap.height, canvas);
+    // Try every size and keep each different text once.
+    const found = new Set();
+    for (const scale of PHOTO_SCALES) {
+      // Skip sizes that would make a huge picture (slow, and no gain).
+      if (Math.max(bitmap.width, bitmap.height) * scale > PHOTO_MAX_SIDE * 1.3) continue;
+      readCodes(bitmap, bitmap.width, bitmap.height, canvas, scale, PHOTO_MAX_SIDE)
+        .forEach((text) => found.add(text));
+    }
+    const texts = [...found];
     bitmap.close();
     note.textContent = texts.length ? "" : "No QR code found in that photo. Move closer and try again.";
     texts.forEach(onText);
@@ -368,8 +405,13 @@ function setupScribblePad() {
   pad.addEventListener("pointermove", (event) => {
     if (drawing) addPoint(event);
   });
-  pad.addEventListener("pointerup", () => (drawing = false));
-  pad.addEventListener("pointercancel", () => (drawing = false));
+  // When a stroke ends, refresh the "Mixed in so far" list (not on every point: that would be slow).
+  const endStroke = () => {
+    drawing = false;
+    renderEntropy();
+  };
+  pad.addEventListener("pointerup", endStroke);
+  pad.addEventListener("pointercancel", endStroke);
 
   $("scribble-clear").addEventListener("click", clearScribbles);
 }
@@ -383,26 +425,218 @@ function clearScribbles() {
   scribblePoints = [];
   pad.getContext("2d").clearRect(0, 0, pad.width, pad.height);
   $("scribble-count").textContent = "0 points collected.";
+  renderEntropy();
+}
+
+/* --- The randomness pool: scribbles, typing, camera noise, other phones --- */
+
+/** Marks a hand-off code that carries another phone's contribution of randomness. */
+const CONTRIBUTION_PREFIX = "TENON1 E ";
+
+/** How many camera pictures "Add camera noise" takes. */
+const CAMERA_FRAMES = 8;
+
+/**
+ * Contributions that are complete: camera noise and other phones.
+ * (Scribbles and typed text are read from the page when the secret is made.)
+ * @type {{kind: string, label: string, bytes: Uint8Array}[]}
+ */
+let entropyParts = [];
+
+/**
+ * Redraws the "Mixed in so far" list.
+ * @returns {void}
+ */
+function renderEntropy() {
+  const list = $("entropy-list");
+  list.replaceChildren();
+  const device = make("li", "\u2713 This device's own random numbers (always)", "done");
+  list.append(device);
+  const points = scribblePoints.length / 4;
+  if (points) list.append(make("li", "\u2713 Scribbles: " + points + " points", "done"));
+  const typed = $("entropy-text").value.length;
+  if (typed) list.append(make("li", "\u2713 Typed: " + typed + " characters", "done"));
+  entropyParts.forEach((part) => list.append(make("li", "\u2713 " + part.label, "done")));
 }
 
 /**
- * Makes a new secret from the scribbles plus system randomness and puts it in
- * the secret box.
+ * Packs everything collected into one run of bytes. Each source is written as
+ * a one-letter tag, its length (4 bytes) and its bytes, so that two different
+ * sets of contributions can never pack to the same bytes.
+ * @returns {Uint8Array} The packed contributions (empty if there are none).
+ */
+function packEntropy() {
+  const parts = [];
+  if (scribblePoints.length) {
+    // Float64Array keeps every digit of the positions and timings.
+    parts.push({ kind: "S", bytes: new Uint8Array(new Float64Array(scribblePoints).buffer) });
+  }
+  const typed = $("entropy-text").value;
+  if (typed) parts.push({ kind: "T", bytes: new TextEncoder().encode(typed) });
+  parts.push(...entropyParts);
+
+  const size = parts.reduce((sum, part) => sum + 5 + part.bytes.length, 0);
+  const packed = new Uint8Array(size);
+  const view = new DataView(packed.buffer);
+  let offset = 0;
+  for (const part of parts) {
+    packed[offset] = part.kind.charCodeAt(0);
+    view.setUint32(offset + 1, part.bytes.length, true);
+    packed.set(part.bytes, offset + 5);
+    offset += 5 + part.bytes.length;
+  }
+  return packed;
+}
+
+/**
+ * Says whether a person has added anything yet (the device's own random
+ * numbers are always there, but the point of this box is human input).
+ * @returns {boolean} True if there is at least one human or camera source.
+ */
+function hasHumanEntropy() {
+  return scribblePoints.length / 4 >= SCRIBBLE_TARGET_POINTS ||
+    $("entropy-text").value.length > 0 || entropyParts.length > 0;
+}
+
+/**
+ * Takes a few camera pictures and adds a fingerprint (SHA-256) of each to the
+ * pool. Camera sensors add fine random grain to every picture, so even two
+ * pictures of the same still scene differ. The pictures themselves are dropped.
+ * @returns {Promise<void>}
+ */
+async function addCameraNoise() {
+  showError($("entropy-error"));
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showError($("entropy-error"), "The camera is not available here.");
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+  } catch (error) {
+    showError($("entropy-error"), "The camera could not be opened (" + error.name + ").");
+    return;
+  }
+  try {
+    const video = document.createElement("video");
+    video.playsInline = true;
+    video.muted = true;
+    video.srcObject = stream;
+    await video.play();
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 240;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const digests = new Uint8Array(CAMERA_FRAMES * 32);
+    for (let frame = 0; frame < CAMERA_FRAMES; frame++) {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      digests.set(new Uint8Array(await crypto.subtle.digest("SHA-256", pixels)), frame * 32);
+    }
+    const count = entropyParts.filter((part) => part.kind === "C").length + 1;
+    entropyParts.push({ kind: "C", label: "Camera noise " + count + ": " + CAMERA_FRAMES + " pictures", bytes: digests });
+  } catch (error) {
+    showError($("entropy-error"), "Camera noise could not be read (" + error.message + ").");
+  } finally {
+    stream.getTracks().forEach((track) => track.stop());
+  }
+  renderEntropy();
+}
+
+/**
+ * For a helper's phone: turns what was collected here into a contribution and
+ * shows it as a QR code for the splitting phone to scan. The contribution is a
+ * fresh random value made from this phone's own random numbers plus whatever
+ * was scribbled, typed or filmed here; it reveals none of those.
+ * @returns {void}
+ */
+function showContribution() {
+  showError($("entropy-error"));
+  showOverlay("My contribution: let the splitting phone scan this",
+    [CONTRIBUTION_PREFIX + generate_secret(packEntropy())]);
+}
+
+/**
+ * Called for every code the randomness scanner sees. Accepts contributions
+ * from other phones, once each.
+ * @param {string} text - The text of the scanned QR code.
+ * @returns {void}
+ */
+function onEntropyText(text) {
+  showError($("entropy-error"));
+  const value = text.startsWith(CONTRIBUTION_PREFIX) ? text.slice(CONTRIBUTION_PREFIX.length) : "";
+  if (!/^[A-Za-z0-9_-]{43}$/.test(value)) {
+    showError($("entropy-error"), "That code is not a contribution from another phone.");
+    return;
+  }
+  const bytes = new TextEncoder().encode(value);
+  const seen = entropyParts.some((part) => part.kind === "P" && part.bytes.join() === bytes.join());
+  if (seen) {
+    showError($("entropy-error"), "That phone's contribution is already mixed in.");
+    return;
+  }
+  const count = entropyParts.filter((part) => part.kind === "P").length + 1;
+  entropyParts.push({ kind: "P", label: "Phone " + count + ": contribution received", bytes });
+  renderEntropy();
+}
+
+/**
+ * Forgets everything collected for a new secret.
+ * @returns {void}
+ */
+function clearEntropy() {
+  entropyParts = [];
+  $("entropy-text").value = "";
+  showError($("entropy-error"));
+  clearScribbles();
+}
+
+/**
+ * Makes a new secret from everything in the pool plus system randomness and
+ * puts it in the secret box.
  * @param {number} maxBytes - The size limit, for the size line.
  * @returns {void}
  */
 function generateSecret(maxBytes) {
-  const points = scribblePoints.length / 4;
-  if (points < SCRIBBLE_TARGET_POINTS) {
-    $("scribble-count").textContent =
-      points + " points collected. Keep scribbling until there are at least " + SCRIBBLE_TARGET_POINTS + ".";
+  showError($("entropy-error"));
+  if (!hasHumanEntropy()) {
+    showError($("entropy-error"), "Add something first: at least " + SCRIBBLE_TARGET_POINTS +
+      " scribble points, some typing, camera noise, or another phone's contribution.");
     return;
   }
-  // Float64Array keeps every digit of the positions and timings.
-  const bytes = new Uint8Array(new Float64Array(scribblePoints).buffer);
-  $("secret-input").value = generate_secret(bytes);
+  $("secret-input").value = generate_secret(packEntropy());
   updateSecretSize(maxBytes);
-  clearScribbles();
+  clearEntropy();
+}
+
+/**
+ * Tests a finished split and shows a green tick or a red cross with the list
+ * of checks. Each set (the normal one and every break-glass copy) is tested
+ * by really reading its codes back and recovering the secret from them.
+ * @param {{name: string, set: BackupSet, secret: Uint8Array}[]} sets - What to test.
+ * @returns {void}
+ */
+function showVerification(sets) {
+  const list = $("verify-list");
+  list.replaceChildren();
+  let allOk = true;
+  for (const entry of sets) {
+    let checks;
+    try {
+      checks = JSON.parse(entry.set.verify(entry.secret));
+    } catch (error) {
+      checks = [{ name: "The check itself", ok: false, detail: error.message }];
+    }
+    for (const check of checks) {
+      allOk = allOk && check.ok;
+      list.append(make("li", (check.ok ? "\u2713 " : "\u2717 ") + entry.name + ": " + check.name + " (" + check.detail + ")"));
+    }
+  }
+  $("verify-result").className = "verdict " + (allOk ? "ok" : "bad");
+  $("verify-headline").textContent = allOk
+    ? "\u2713 It worked. Every document was read back and the secret recovered from them."
+    : "\u2717 Something is wrong. Do not hand these out; see the lines marked \u2717 and split again.";
 }
 
 /**
@@ -484,6 +718,9 @@ function split() {
     $("glass-sets").append(heading, list);
   });
 
+  showVerification([{ name: "Key shards", set: backupSet, secret }].concat(
+    breakGlassSets.map((set, index) => ({ name: "Break-glass copy " + (index + 1), set, secret: glassSecret }))));
+
   $("split-result").hidden = false;
   $("split-result").scrollIntoView({ behavior: "smooth" });
 }
@@ -505,7 +742,7 @@ function forgetSplit(clearSecret) {
     $("glass-secret").value = "";
     $("secret-input").value = "";
     $("secret-input").dispatchEvent(new Event("input"));
-    clearScribbles();
+    clearEntropy();
   }
 }
 
@@ -713,6 +950,12 @@ async function main() {
   updateSecretSize(maxBytes);
   setupScribblePad();
   $("generate-button").addEventListener("click", () => generateSecret(maxBytes));
+  $("entropy-text").addEventListener("input", renderEntropy);
+  $("entropy-camera").addEventListener("click", addCameraNoise);
+  $("entropy-give").addEventListener("click", showContribution);
+  $("entropy-clear").addEventListener("click", clearEntropy);
+  scanners.push(createScanner($("entropy-scanner"), onEntropyText));
+  renderEntropy();
   $("split-button").addEventListener("click", split);
   $("forget-split").addEventListener("click", () => forgetSplit(true));
 

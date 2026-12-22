@@ -6,27 +6,97 @@
 
 **Live here: https://williammunnich.github.io/tenon/**
 
+## A short story
+
+Three people own a small technology business together. Everything the business runs on hangs off one password vault, and that vault has one master password.
+
+For years one of them simply knew it. That felt unfair to the other two, who owned just as much of the company and could be locked out of it by a lost phone, a bad week or a falling-out. Writing the password on a card in a drawer was worse: whoever opened the drawer first owned the company.
+
+What they wanted was simple to say:
+
+- **Fair:** no one owner can open the vault alone, and no one owner can keep the others out.
+- **Safe from loss:** if one of them loses their piece, the business is not locked out.
+- **An emergency door:** if all three are unreachable at once, someone they trust outside the company, such as their lawyer, can still get in, and it is obvious afterwards that they did.
+
+So one afternoon they sit at one table with their phones in airplane mode. They make a new master password together: each one scribbles on the screen and adds something from their own phone, so nobody chose it and nobody could have guessed it. The app cuts the key into three printed pages, one per owner, any two of which open the vault. It also prints sealed emergency copies: one for the lawyer, one for the safe-deposit box, one for a trusted relative. The app checks its own work, shows a green tick, and forgets everything.
+
+Each owner goes home with one sheet of paper. None of them can open the vault alone. Any two can. The envelopes stay sealed unless the day comes.
+
+That is what tenon is for. The same story, step by step with real screens and pages, is the walk-through below.
+
 ## TL;DR
 
-tenon is a small web app that turns one secret (a master password, a recovery key) into printed pages with QR codes, so that **several people must come together to use it**: for example any 2 of 3. One person alone learns nothing. It runs entirely in the browser of a phone or laptop, works offline, sends nothing anywhere and stores nothing. The pages explain in small print how to recover the secret without tenon.
+tenon is a small web app that turns one secret (a master password, a recovery key) into printed pages with QR codes, so that **several people must come together to use it**: for example any 2 of 3. One person alone learns nothing. It can also make sealed **break-glass copies** for trusted outsiders. It runs entirely in the browser of a phone or laptop (iPhone, Android or computer, in any mix), works offline, sends nothing anywhere and stores nothing. The pages explain in small print how to recover the secret without tenon.
 
-## Screenshots
+## Walk-through: 3 owners, any 2 can recover, 3 break-glass copies
 
-The app (taken from the live site in desktop Chrome on 2026-12-21, with the public example secret):
+This is one real run from beginning to end. Every screen below is the app itself, and every PDF it produced is in [docs/walkthrough/pdfs](docs/walkthrough/pdfs). The secret is a throwaway made for this page; it protects nothing.
 
-| Split | Hand out |
+How these pictures were made, honestly: one laptop (desktop Chrome, a local copy of the app, 2026-12-21) played every role. Where a phone would point its camera at another screen or at paper, the app was given a picture of that QR code or page through its "Use a photo" button. The app was shown as offline by telling the page it had no network; the laptop itself stayed connected. The run has **not yet been repeated on real phones**.
+
+### 1. Go offline and check this copy
+
+Open the app once while online so the device keeps a copy, then switch on airplane mode. On the **Check** tab, "Run self test" proves this copy works on this device.
+
+<img src="docs/walkthrough/01-check.png" width="420" alt="Check tab with a passed self test">
+
+### 2. Make the secret together
+
+On **Split**, open "Make a new random secret together". Everyone adds something: scribbles, typing, camera noise, and a contribution from each of the other phones (shown as a QR code on their screen and scanned here). All of it is mixed with the device's own random numbers; the list shows what has gone in.
+
+| | |
 |---|---|
-| <img src="docs/screenshots/1-split.jpg" width="400" alt="Split tab: the secret and how many shards"> | <img src="docs/screenshots/2-hand-out.jpg" width="400" alt="The main document, three key shards and a break-glass copy, each with Save, Share and Hand off buttons"> |
+| <img src="docs/walkthrough/02-randomness.png" width="420" alt="Scribbles, typed text, camera and other-phone inputs"> | <img src="docs/walkthrough/03-mixed-in.png" width="420" alt="The list of everything mixed in: device, scribbles, typing, two phones"> |
 
-| Recover | How it works |
+### 3. Choose the numbers
+
+"Make secret" fills in the new secret. Three shards, two needed, and three break-glass copies.
+
+<img src="docs/walkthrough/04-secret-and-shards.png" width="420" alt="The new secret, 3 shards, 2 needed, 3 break-glass copies">
+
+### 4. Split, and see that it worked
+
+"Split the secret" makes all the documents and then tests them: it reads every QR code back, opens every shard with its codewords, and recovers the secret from every possible pair. A green tick means it worked; a red cross would say which check failed and why.
+
+| | |
 |---|---|
-| <img src="docs/screenshots/3-recover.jpg" width="400" alt="Recover tab: scan the pages"> | <img src="docs/screenshots/4-how.jpg" width="400" alt="How tab: the maths explained with a small example"> |
+| <img src="docs/walkthrough/05-verified-hand-out.png" width="420" alt="Green verification report and the main document with three key shards"> | <img src="docs/walkthrough/06-break-glass-copies.png" width="420" alt="The three break-glass copies, each with a main document and one key shard"> |
 
-The paper it makes (from the worked example in [examples/2-of-3](examples/2-of-3/README.md), where every page is shown):
+### 5. Hand each owner their shard
 
-| Main document | Key shard | Recovery steps on the last pages |
-|---|---|---|
-| <img src="examples/2-of-3/pages/main_document-1.png" width="260" alt="Main document page"> | <img src="examples/2-of-3/pages/key_shard_1-1.png" width="260" alt="Key shard page"> | <img src="examples/2-of-3/pages/main_document-2.png" width="260" alt="Recovery steps page"> |
+Each owner either gets a printed PDF, or scans a hand-off code from the splitting device with their own phone (**Receive** tab), which then builds the same PDF itself. Nothing travels over a network.
+
+| | |
+|---|---|
+| <img src="docs/walkthrough/07-hand-off-code.png" width="420" alt="A hand-off QR code for key shard 1"> | <img src="docs/walkthrough/08-receive.png" width="420" alt="Receive tab after scanning: key shard received"> |
+
+### 6. The pages
+
+Ten PDFs came out of this run. Click a page to open its PDF. Each PDF ends with the recovery steps in small print.
+
+**The main document** (the encrypted secret; safe to copy) **and the three key shards** (one per owner):
+
+<a href="docs/walkthrough/pdfs/main_document-19afb9rr.pdf"><img src="docs/walkthrough/pages/main_document-19afb9rr.png" width="150" alt="main_document-19afb9rr, page 1"></a> <a href="docs/walkthrough/pdfs/key_shard-19afb9rr-h91g3iwy.pdf"><img src="docs/walkthrough/pages/key_shard-19afb9rr-h91g3iwy.png" width="150" alt="key_shard-19afb9rr-h91g3iwy, page 1"></a> <a href="docs/walkthrough/pdfs/key_shard-19afb9rr-hjtptiny.pdf"><img src="docs/walkthrough/pages/key_shard-19afb9rr-hjtptiny.png" width="150" alt="key_shard-19afb9rr-hjtptiny, page 1"></a> <a href="docs/walkthrough/pdfs/key_shard-19afb9rr-hiu8qana.pdf"><img src="docs/walkthrough/pages/key_shard-19afb9rr-hiu8qana.png" width="150" alt="key_shard-19afb9rr-hiu8qana, page 1"></a>
+
+**Break-glass copy 1, 2 and 3** (each: its own main document and its one key shard, to be sealed in an envelope):
+
+<a href="docs/walkthrough/pdfs/BREAK-GLASS-1-main_document-htoxk6ra.pdf"><img src="docs/walkthrough/pages/BREAK-GLASS-1-main_document-htoxk6ra.png" width="150" alt="BREAK-GLASS-1-main_document-htoxk6ra, page 1"></a> <a href="docs/walkthrough/pdfs/BREAK-GLASS-1-key_shard-htoxk6ra-hwq43pyo.pdf"><img src="docs/walkthrough/pages/BREAK-GLASS-1-key_shard-htoxk6ra-hwq43pyo.png" width="150" alt="BREAK-GLASS-1-key_shard-htoxk6ra-hwq43pyo, page 1"></a> <a href="docs/walkthrough/pdfs/BREAK-GLASS-2-main_document-fg7bwsaw.pdf"><img src="docs/walkthrough/pages/BREAK-GLASS-2-main_document-fg7bwsaw.png" width="150" alt="BREAK-GLASS-2-main_document-fg7bwsaw, page 1"></a> <a href="docs/walkthrough/pdfs/BREAK-GLASS-2-key_shard-fg7bwsaw-h83ocesa.pdf"><img src="docs/walkthrough/pages/BREAK-GLASS-2-key_shard-fg7bwsaw-h83ocesa.png" width="150" alt="BREAK-GLASS-2-key_shard-fg7bwsaw-h83ocesa, page 1"></a> <a href="docs/walkthrough/pdfs/BREAK-GLASS-3-main_document-hm7fycyr.pdf"><img src="docs/walkthrough/pages/BREAK-GLASS-3-main_document-hm7fycyr.png" width="150" alt="BREAK-GLASS-3-main_document-hm7fycyr, page 1"></a> <a href="docs/walkthrough/pdfs/BREAK-GLASS-3-key_shard-hm7fycyr-huef46iy.pdf"><img src="docs/walkthrough/pages/BREAK-GLASS-3-key_shard-hm7fycyr-huef46iy.png" width="150" alt="BREAK-GLASS-3-key_shard-hm7fycyr-huef46iy, page 1"></a>
+
+Then "Finish and forget everything" wipes the splitting device's memory.
+
+### 7. Later: two owners recover the secret
+
+On **Recover**, scan the main document and two key shards (here shards 1 and 3), type each shard's 24 codewords, and the secret is shown, with a green tick because the key fitted and the secret passed its integrity check.
+
+| | |
+|---|---|
+| <img src="docs/walkthrough/09-recover-codewords.png" width="420" alt="Two scanned key shards waiting for their codewords"> | <img src="docs/walkthrough/10-recovered.png" width="420" alt="The recovered secret with a green tick"> |
+
+### 8. Or: one break-glass holder opens their envelope
+
+The holder of break-glass copy 2 scans its two pages and types its codewords. No one else is needed, and none of the owners' shards are involved.
+
+<img src="docs/walkthrough/11-break-glass-recovered.png" width="420" alt="Break-glass copy 2 recovering the same secret alone">
 
 ## Intended use
 
@@ -53,7 +123,7 @@ tenon is a fork of [paperback](https://github.com/cyphar/paperback) by Aleksa Sa
 
 | Tab | What happens |
 |---|---|
-| **Split** | Type a secret, or make a new one together by scribbling on the screen. Choose how many shards to make and how many are needed. You get one *main document* (the secret, encrypted) and one *key shard* per person, as PDFs. |
+| **Split** | Type a secret, or make a new one together (scribbles, typing, camera noise and contributions from other phones, all mixed). Choose how many shards to make and how many are needed, and how many break-glass copies. You get one *main document* (the secret, encrypted) and one *key shard* per person, as PDFs, and a report with a green tick or a red cross saying whether the documents really work. |
 | **Receive** | A shard holder points their own phone at the splitting phone's screen and scans a "hand-off" QR code. Their phone builds the PDF itself. No network, Bluetooth or file transfer is involved. |
 | **Recover** | Scan the QR codes on the main document and on enough key shards, type each shard's codewords, and the secret is shown. |
 | **How** | Explains the idea and the maths in plain words, and shows the complete "recreate it from scratch" steps (the same text that is printed on every PDF). Works offline like the rest. |
@@ -62,6 +132,23 @@ tenon is a fork of [paperback](https://github.com/cyphar/paperback) by Aleksa Sa
 Example: 3 founders each hold a shard, 2 are needed. Any two of them, with the main document, can recover the secret. One alone learns nothing.
 
 **A worked example with every page and every number** is in [examples/2-of-3](examples/2-of-3/README.md): one secret, three key shards, any two recover it, plus a break-glass set. It shows the PDFs, a picture of each page, how the pages were made (encryption) and how the secret comes back (decryption).
+
+### Making a secret together
+
+"Make a new random secret together" has one pool that everything goes into, together with the device's own random numbers. Any mix of sources can be used, at the same time or one after another:
+
+- **Scribble** on the screen (positions and timing of each point).
+- **Type** anything: dice rolls, mashed keys.
+- **Camera noise:** the grain of eight camera pictures (only a fingerprint of each picture is kept).
+- **Other phones:** each person makes a contribution on their own phone ("Show my contribution") and the splitting phone scans it. The list shows "Phone 1: contribution received", and so on.
+
+Each source can only add randomness, so the result is good if any one source is good. The secret is SHA-256 over a label, 32 random bytes from the device, and all contributions (code: `generate_secret` in `pkg/tenon-web/src/session.rs`, `packEntropy` in `web/app.js`).
+
+**About Bluetooth:** a web page cannot connect two phones over Bluetooth. iPhone browsers have no Bluetooth access at all, and on Android and computers a page can only talk to accessories, not to another phone's browser. So every link between devices in tenon is a QR code on one screen and a camera on the other. That works between iPhone, Android and computers in any mix and needs no pairing and no radio.
+
+### The "did it work" check
+
+Right after a split, the app tests every set it made (the key shards and each break-glass copy): the PDFs exist, every QR code reads back from a picture, every shard opens with its codewords, every possible group of shards gives back exactly the secret (for very large splits, a fixed selection of groups), and one shard too few is refused. The result is a green tick, or a red cross with the failed check and the reason. It tests the documents in the device's memory, not paper: to check a printout, scan it in the Recover tab (code: `verify_backup` in `session.rs`).
 
 ### Break-glass copies
 

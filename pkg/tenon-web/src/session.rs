@@ -896,6 +896,218 @@ fn through_qr(text: &str) -> Result<String, String> {
         .ok_or_else(|| "self test: a QR code could not be read back".to_string())
 }
 
+/// One line of a verification report: what was checked and how it went.
+pub struct Check {
+    /// What was checked, as a short sentence for the screen.
+    pub name: String,
+    /// True if the check passed.
+    pub ok: bool,
+    /// What was found: a count on success, the reason on failure.
+    pub detail: String,
+}
+
+/// The most groups of shards `verify_backup` tries one by one. Above this it
+/// tests a smaller, fixed selection instead (see there). 5-of-10 is 252 groups.
+pub const MAX_VERIFY_GROUPS: usize = 300;
+
+/// Lists every way to choose `choose` numbers out of 0..`total`, in order.
+///
+/// @param total How many items there are.
+/// @param choose How many to pick. Must be at most `total`.
+/// @param limit Stop after this many groups.
+/// @return The groups found, and whether that is all of them.
+fn groups_of(total: usize, choose: usize, limit: usize) -> (Vec<Vec<usize>>, bool) {
+    let mut groups = Vec::new();
+    let mut current: Vec<usize> = (0..choose).collect();
+    loop {
+        if groups.len() == limit {
+            return (groups, false);
+        }
+        groups.push(current.clone());
+        // Find the rightmost position that can still move up, move it, and
+        // reset everything to its right. This is the usual "next combination".
+        let mut position = choose;
+        loop {
+            if position == 0 {
+                return (groups, true);
+            }
+            position -= 1;
+            if current[position] < total - choose + position {
+                break;
+            }
+        }
+        current[position] += 1;
+        for later in position + 1..choose {
+            current[later] = current[later - 1] + 1;
+        }
+    }
+}
+
+/// Tries to recover a backup with the given shards, the way the Recover tab
+/// does, with every code pushed through a QR picture and the QR reader.
+///
+/// @param backup The backup to recover.
+/// @param shard_indexes Which of its shards to use.
+/// @return The recovered secret.
+/// @throws String The reason recovery failed.
+fn recover_through_qr(backup: &MadeBackup, shard_indexes: &[usize]) -> Result<Vec<u8>, String> {
+    let mut recovery = Recovery::new();
+    for payload in &backup.main_qr_payloads {
+        recovery.add_text(&through_qr(payload)?)?;
+    }
+    for &index in shard_indexes {
+        let shard = &backup.shards[index];
+        recovery.add_text(&through_qr(&shard.qr_payload)?)?;
+        recovery.unlock_shard(&shard.checksum, &shard.codewords.join(" "))?;
+    }
+    recovery.recover()
+}
+
+/// Proves that a freshly made backup really works, before anyone relies on it.
+///
+/// It does what the holders would do later: reads every QR code back from a
+/// picture, unlocks every shard with its codewords, and recovers the secret
+/// with each possible group of shards, comparing the result byte for byte with
+/// the original. It also checks that too few shards are refused.
+///
+/// What it cannot check: paper. It tests the documents as they are in memory,
+/// not a printout (a smudged print or a mistyped codeword shows up only when
+/// the page is scanned in the Recover tab).
+///
+/// If there are more than `MAX_VERIFY_GROUPS` possible groups, it tests each
+/// run of neighbouring shards instead (shards 1..N, 2..N+1, and so on, wrapping
+/// round), so that every shard is still used, and says so in the report.
+///
+/// @param backup The backup to test.
+/// @param secret The secret it was made from.
+/// @return One `Check` per thing tested. All `ok` means the backup works.
+pub fn verify_backup(backup: &MadeBackup, secret: &[u8]) -> Vec<Check> {
+    let mut checks = Vec::new();
+    let mut add = |name: &str, result: Result<String, String>| {
+        let (ok, detail) = match result {
+            Ok(detail) => (true, detail),
+            Err(detail) => (false, detail),
+        };
+        checks.push(Check {
+            name: name.to_string(),
+            ok,
+            detail,
+        });
+    };
+    let total = backup.shards.len();
+    let quorum = backup.quorum_size as usize;
+
+    // 1. The PDFs exist and are PDFs.
+    let pdfs_ok = backup.main_pdf.starts_with(b"%PDF")
+        && backup
+            .shards
+            .iter()
+            .all(|shard| shard.pdf.starts_with(b"%PDF"));
+    add(
+        "The PDF files were made",
+        if pdfs_ok {
+            Ok(format!("{} files", total + 1))
+        } else {
+            Err("a file is missing or is not a PDF".into())
+        },
+    );
+
+    // 2. Every QR code can be read back and says what it should.
+    let mut unreadable = Vec::new();
+    for (index, payload) in backup.main_qr_payloads.iter().enumerate() {
+        if through_qr(payload).ok().as_deref() != Some(payload.as_str()) {
+            unreadable.push(format!("main document code {}", index + 1));
+        }
+    }
+    for (index, shard) in backup.shards.iter().enumerate() {
+        if through_qr(&shard.qr_payload).ok().as_deref() != Some(shard.qr_payload.as_str()) {
+            unreadable.push(format!("key shard {}", index + 1));
+        }
+    }
+    add(
+        "Every QR code reads back correctly",
+        if unreadable.is_empty() {
+            Ok(format!("{} codes", backup.main_qr_payloads.len() + total))
+        } else {
+            Err(format!("could not be read: {}", unreadable.join(", ")))
+        },
+    );
+
+    // 3. Every shard opens with its own codewords.
+    let mut locked = Vec::new();
+    for (index, shard) in backup.shards.iter().enumerate() {
+        let mut recovery = Recovery::new();
+        let opened = recovery
+            .add_text(&shard.qr_payload)
+            .and_then(|_| recovery.unlock_shard(&shard.checksum, &shard.codewords.join(" ")));
+        if let Err(reason) = opened {
+            locked.push(format!("key shard {} ({})", index + 1, reason));
+        }
+    }
+    add(
+        "Every key shard opens with its codewords",
+        if locked.is_empty() {
+            Ok(format!("{} shards", total))
+        } else {
+            Err(locked.join("; "))
+        },
+    );
+
+    // 4. Each group of `quorum` shards gives back exactly the secret.
+    let (mut groups, all) = groups_of(total, quorum, MAX_VERIFY_GROUPS);
+    if !all {
+        groups = (0..total)
+            .map(|start| (0..quorum).map(|step| (start + step) % total).collect())
+            .collect();
+    }
+    let mut failed = Vec::new();
+    for group in &groups {
+        let names: Vec<String> = group.iter().map(|index| (index + 1).to_string()).collect();
+        match recover_through_qr(backup, group) {
+            Ok(recovered) if recovered == secret => {}
+            Ok(_) => failed.push(format!(
+                "shards {} gave a different secret",
+                names.join("+")
+            )),
+            Err(reason) => failed.push(format!("shards {}: {}", names.join("+"), reason)),
+        }
+    }
+    add(
+        "The secret comes back exactly",
+        if failed.is_empty() {
+            Ok(if all {
+                format!(
+                    "all {} possible groups of {} shard(s) tried",
+                    groups.len(),
+                    quorum
+                )
+            } else {
+                format!(
+                    "{} groups of {} neighbouring shards tried (too many groups to try all)",
+                    groups.len(),
+                    quorum
+                )
+            })
+        } else {
+            Err(failed.join("; "))
+        },
+    );
+
+    // 5. One shard too few must not be enough.
+    if quorum > 1 {
+        let too_few: Vec<usize> = (0..quorum - 1).collect();
+        add(
+            "Too few shards are refused",
+            match recover_through_qr(backup, &too_few) {
+                Err(_) => Ok(format!("{} shard(s) could not recover it", quorum - 1)),
+                Ok(_) => Err(format!("{} shard(s) recovered the secret", quorum - 1)),
+            },
+        );
+    }
+
+    checks
+}
+
 /// Runs the whole process once with a throwaway secret and checks the result.
 ///
 /// It splits a secret 2-of-3, pushes every code through a real QR picture and

@@ -12,8 +12,8 @@
 
 use tenon_web::session::{
     generate_secret, handoff_main, handoff_shard, make_backup, make_break_glass, qr_luma, qr_svg,
-    scan_luma, self_test, MadeBackup, Receiver, Recovery, Scanned, BREAK_GLASS_NOTICE,
-    MAX_SECRET_BYTES, RECOVERY_SHEET, SHEET_MAX_COLUMNS,
+    scan_luma, self_test, verify_backup, MadeBackup, Receiver, Recovery, Scanned,
+    BREAK_GLASS_NOTICE, MAX_SECRET_BYTES, RECOVERY_SHEET, SHEET_MAX_COLUMNS,
 };
 
 /// Feeds the main document and the chosen shards into a new recovery.
@@ -261,4 +261,44 @@ fn break_glass_set_opens_alone_and_stays_separate() {
     for line in BREAK_GLASS_NOTICE.lines() {
         assert!(line.is_ascii() && line.len() <= SHEET_MAX_COLUMNS);
     }
+}
+
+/// The verification report passes for good backups and names the problem for
+/// a damaged one.
+#[test]
+fn verify_backup_passes_good_and_catches_bad() {
+    let secret = b"verify me";
+    for (quorum, shards) in [(1, 1), (2, 3), (3, 5)] {
+        let backup = make_backup(secret, quorum, shards, false).unwrap();
+        let checks = verify_backup(&backup, secret);
+        assert!(
+            checks.iter().all(|check| check.ok),
+            "{}-of-{}",
+            quorum,
+            shards
+        );
+    }
+
+    // Wrong codewords on one shard: reported, with that shard named.
+    let mut damaged = make_backup(secret, 2, 3, false).unwrap();
+    damaged.shards[1].codewords = damaged.shards[0].codewords.clone();
+    let checks = verify_backup(&damaged, secret);
+    let bad: Vec<_> = checks.iter().filter(|check| !check.ok).collect();
+    assert!(!bad.is_empty());
+    assert!(bad.iter().any(|check| check.detail.contains("key shard 2")));
+
+    // A different secret than the one claimed: reported.
+    let backup = make_backup(secret, 2, 3, false).unwrap();
+    let checks = verify_backup(&backup, b"something else");
+    assert!(checks
+        .iter()
+        .any(|check| !check.ok && check.detail.contains("different secret")));
+
+    // Many shards: falls back to neighbouring groups and still passes.
+    let big = make_backup(secret, 6, 12, false).unwrap();
+    let checks = verify_backup(&big, secret);
+    assert!(checks.iter().all(|check| check.ok));
+    assert!(checks
+        .iter()
+        .any(|check| check.detail.contains("neighbouring")));
 }

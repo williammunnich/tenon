@@ -68,11 +68,32 @@
 
         <details id="generate-box">
           <summary>Make a new random secret together</summary>
-          <p>Each person scribbles in the box. The scribbles are mixed with this device's own random numbers, so everyone's input is in the result and it can only get more random.</p>
+          <p>Everything added below is mixed into one pool, together with this device's own random numbers. Use any of them, in any order, at the same time or one after another. Each one can only add randomness: if a single source is good, the secret is good.</p>
+
+          <h3>Scribble</h3>
+          <p class="hint">Pass the device round. Each person scribbles in the box.</p>
           <canvas id="scribble-pad" width="600" height="260" aria-label="Scribble here"></canvas>
           <p id="scribble-count" class="hint">0 points collected.</p>
+          <div class="actions"><button type="button" id="scribble-clear" class="secondary">Clear scribbles</button></div>
+
+          <h3>Type</h3>
+          <label for="entropy-text">Each person types anything: dice rolls, mashed keys, a sentence.</label>
+          <textarea id="entropy-text" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+
+          <h3>Camera</h3>
+          <p class="hint">Uses the grain of a few camera pictures. Point it at anything. The pictures are not kept.</p>
+          <div class="actions"><button type="button" id="entropy-camera" class="secondary">Add camera noise</button></div>
+
+          <h3>Other phones</h3>
+          <p class="hint">Each other person opens this app on their own phone, adds scribbles or typing there, and taps "Show my contribution". Scan their screen here. (A web page cannot link two phones by Bluetooth, and iPhone browsers have no Bluetooth at all, so the link is screen to camera.)</p>
+          <div class="actions"><button type="button" id="entropy-give" class="secondary">Show my contribution (I am helping another phone)</button></div>
+          <div id="entropy-scanner"></div>
+
+          <h3>Mixed in so far</h3>
+          <ul id="entropy-list" class="items"></ul>
+          <p id="entropy-error" class="error" hidden></p>
           <div class="actions">
-            <button type="button" id="scribble-clear" class="secondary">Clear</button>
+            <button type="button" id="entropy-clear" class="secondary">Start over</button>
             <button type="button" id="generate-button">Make secret</button>
           </div>
           <p class="hint">A new secret protects nothing until you set it as the password of the thing you are protecting.</p>
@@ -102,6 +123,11 @@
 
       <div id="split-result" class="card" hidden>
         <h2><span class="step">3</span>Hand out</h2>
+        <div id="verify-result" class="verdict" role="status">
+          <p id="verify-headline" class="verdict-headline"></p>
+          <ul id="verify-list"></ul>
+          <p class="hint">Checked on the documents as they are in this device's memory. To check a printed page, scan it in the Recover tab.</p>
+        </div>
         <p>Backup <strong id="result-id" class="mono"></strong>: any <strong id="result-quorum"></strong> of the <strong id="result-total"></strong> key shards, plus the main document, recover the secret.</p>
         <ul id="result-list" class="items"></ul>
 
@@ -153,6 +179,7 @@
         <h2><span class="step">3</span>The secret</h2>
         <div class="actions"><button type="button" id="recover-button" class="primary" disabled>Recover the secret</button></div>
         <div id="recover-result" hidden>
+          <p class="verdict ok verdict-headline">&#10003; Recovered. The key fitted and the secret passed its integrity check, so it is exactly what was split.</p>
           <textarea id="recover-output" rows="4" readonly></textarea>
           <div class="actions">
             <button type="button" id="recover-copy" class="secondary">Copy</button>

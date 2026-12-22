@@ -2,6 +2,25 @@
 
 Bigger choices, with the date, the reason, and what was rejected. Newest first.
 
+## 2026-12-21 · One randomness pool with several sources; no Bluetooth
+
+- **Decided:** the "make a secret together" box mixes scribbles, typed text, camera noise and contributions from other phones (scanned as QR codes) into one hash with the device's own random numbers. Any mix, any order.
+- **Why:** William asked for an "entropy engine" combining screen scribbles, camera and Bluetooth, usable together or one after another, on iPhone, Android and laptops in any mix.
+- **Bluetooth rejected, again:** web pages cannot connect two phones over Bluetooth (none on iPhone; elsewhere only to accessories). From general knowledge, `unverified` against current browser documentation. The other-phone contribution by QR code is the replacement, and the list of received contributions is the "who is connected" display he asked for.
+- **Safety:** contributions are only ever added to a hash that already contains 32 bytes from the operating system, so a bad or hostile source cannot weaken the result.
+
+## 2026-12-21 · Every split is verified on the spot
+
+- **Decided:** after a split the app recovers the secret from its own documents (through real QR pictures, with every group of shards) and shows a green tick or a red cross with the reason. Recovery shows a green tick too.
+- **Why:** William asked for an integrity check at the end that says it actually worked, and what went wrong if anything can be determined.
+- **Limit:** it tests what is in memory, not paper. Above 300 possible groups it tests each run of neighbouring shards instead of all groups.
+
+## 2026-12-21 · Photos are scanned at several sizes
+
+- **Found:** while making the README walk-through, the QR reader (`rqrr`) missed the dense key shard code in page pictures below about 210 dots per inch about half the time, depending on the exact size.
+- **Decided:** a photo is tried at nine sizes (including enlarged) with a higher size limit; the live camera cycles through six sizes. Measured after the change: 13 of 15 test pictures between 110 and 300 dots per inch read (before: about half). Very low-resolution pictures can still fail.
+- **Open:** try a different or additional QR reader if real phone cameras have trouble.
+
 ## 2026-12-21 · Break-glass is a separate sealed set, not a special shard
 
 - **Decided:** a break-glass copy is an independent backup that needs 1 shard and has 1 shard, with its own keys, marked "BREAK-GLASS COPY" on its recovery sheet. Any number (0 to 8) can be made in the same sitting as the normal split. They can protect the same secret or a different one typed into a second box.

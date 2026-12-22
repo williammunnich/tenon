@@ -27,7 +27,8 @@
   --warn-bg: #fff3cd;
   --warn-text: #5c4400;
   --notice-bg: #f6e3df;
-  --notice-text: #6e2118;
+  --ok-bg: #dff1e4;
+  --ok-text: #14532d;
   --radius: 0.75rem;
   --shadow: 0 1px 2px rgba(30, 30, 20, 0.06), 0 4px 14px rgba(30, 30, 20, 0.05);
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -47,11 +48,16 @@
     --warn-text: #ffe9a6;
     --notice-bg: #47201b;
     --notice-text: #ffd4cc;
+    --ok-bg: #173a24;
+    --ok-text: #b9f0c8;
     --shadow: none;
   }
 }
 
 * { box-sizing: border-box; }
+
+/* The "hidden" attribute must always win, also over rules like "video { display: block }". */
+[hidden] { display: none !important; }
 
 /* env(safe-area-inset-*) keeps content clear of the iPhone notch and home bar. */
 body {
@@ -232,6 +238,17 @@ ul.items > li {
 ul.items code { font: 0.82rem var(--mono); word-break: break-all; }
 #glass-sets ul.items > li { border-left-color: var(--danger); }
 #glass-sets h4 { margin: 0.9rem 0 0.2rem; font-size: 0.95rem; }
+
+/* ---------- Verdicts: a green tick or a red cross, with the list of checks ---------- */
+
+.verdict { margin: 0 0 0.9rem; padding: 0.7rem 0.85rem; border-radius: 0.55rem; }
+.verdict.ok { background: var(--ok-bg); color: var(--ok-text); }
+.verdict.bad { background: var(--notice-bg); color: var(--notice-text); }
+.verdict-headline { margin: 0; font-weight: 700; font-size: 1.02rem; }
+.verdict ul { margin: 0.5rem 0; padding: 0; list-style: none; font-size: 0.9rem; }
+.verdict li { margin-bottom: 0.2rem; }
+.verdict .hint { margin: 0; color: inherit; opacity: 0.8; font-size: 0.82rem; }
+#entropy-list li.done { border-left-color: var(--ok-text); }
 
 /* ---------- Explanations (the How and Check tabs) ---------- */
 
