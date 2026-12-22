@@ -164,6 +164,20 @@ A break-glass copy lets one trusted holder (a lawyer, say) open a secret alone, 
 
 Documents are in paperback's format ("v0"): PDFs made here can be recovered with the paperback command-line tool, and the other way round.
 
+### Mistakes the app guards against
+
+Found by simulation ([docs/simulations/README.md](docs/simulations/README.md)) and fixed on 2026-12-21:
+
+- **Tapping Split twice.** Once a secret is split, the secret and the numbers are locked until you tap "Finish and forget everything". A second tap can no longer replace shards that were already handed out.
+- **Forgetting by accident.** Both red "forget" buttons need a second tap, and the first tap says how many documents were never saved or handed off.
+- **Closing or reloading the page.** The browser asks first while the page holds unsaved documents or a recovery in progress. Nothing is ever stored, so a reload still loses everything if you confirm.
+- **Losing track.** Each document shows a tick once it was saved, shared or shown as a QR code.
+- **Unclear numbers.** Under the number boxes the app says in plain words what they mean ("Any 2 of the 3 holders together can open the secret; 1 alone cannot. Up to 1 key shard can be lost and it still works."), and warns about 1-needed and all-needed choices.
+- **Typing slips in codewords.** Capitals, line breaks, commas and numbering are accepted. A misspelled word is named with its position and close real words; a missing or extra word is counted; codewords of another shard are recognised as such.
+- **Wrong code in the wrong place.** Each scanner says what it was shown instead (a printed page in Receive, a hand-off code in Recover, a version code, a randomness contribution) and where that belongs. Recover also accepts hand-off codes.
+- **Pages of different backups mixed together.** Refused with both backup names, and a shard scanned by mistake can be removed.
+- **No camera, or camera blocked.** The message says why in plain words and how to go on with a photo or typed text. "Use a photo" can also pick an existing picture.
+
 ### What the app never does
 
 - **It never sends anything.** There is no network code in the app, and the page's Content Security Policy (in `web/index.html`) makes the browser block any connection except loading the app's own files.
@@ -175,6 +189,11 @@ Documents are in paperback's format ("v0"): PDFs made here can be recovered with
 - **A compromised phone or browser.** The device that runs "Split" or "Recover" holds the whole secret in memory. For high-value secrets, use an offline computer and a written ceremony.
 - **The person splitting.** Whoever runs "Split" sees the secret.
 - **Cameras.** A photo of a key shard page is that shard. A hand-off code on screen is a whole shard too.
+- **Files left on the device that split.** If the person splitting saves several key shard PDFs on their own device to print them, that device (and its Downloads folder, trash and any cloud backup) holds enough to open the secret until the files are deleted. The app warns when this happens. Safer: each holder scans their shard with "Hand off by QR", or each page is printed straight away and the file deleted.
+- **The keyboard and the clipboard.** A secret typed on a phone goes through the phone's keyboard app, and a copied secret can be read by other apps and may sync to other devices. A secret made in the app ("Make a new random secret together") is never typed.
+- **Printers.** Many printers and print services keep a copy of what they print. Use a simple printer on a cable if the secret matters.
+- **A bad printout.** The green "it worked" check tests the documents in the device's memory, not the paper. After printing, scan each page once in the Recover tab (a key shard shows as "unlocked" when its code and codewords are readable), then tap "Forget everything".
+- **Quiet recovery.** Any group that reaches the needed number can recover without the others knowing. The pages keep no record of use. If you need to know when a secret was used, the protected system has to log it.
 - **Removing a holder.** Old shards keep working. To take someone out, change the secret itself and split the new one.
 - **A changing format.** In plain words: the way tenon writes a secret onto paper may change in a later version, and a later version might then not read pages made today. Two things protect you:
   1. **Every page says which version made it.** The recovery steps on each PDF start with "MADE WITH tenon 0.1.0 (paper format: paperback-v0)" and a small QR code. In any copy of the app, open **Check**, find "Is this the right version for my page?" and scan that code. It answers with a green "You are in the correct version", or a red "You are in the incorrect version" that names the version to use and where to get it (this repository, tag `v<version>`).
@@ -201,13 +220,18 @@ pkg/tenon-web/          Rust code compiled to WebAssembly for the page
 tools/
   check_printed_algorithm.py  independent Python check of the printed recovery steps
   explain_example.py          writes examples/2-of-3/README.md with every number computed
+  simulate/                   device simulations (run by ./build.sh simulate):
+    run.py                      starts the browsers, collects and prints the results
+    server.py                   test server: serves dist/, carries pictures between "devices"
+    driver.js                   operates the page like a person; one function per scenario
 examples/2-of-3/        worked example: PDFs, page pictures, values, step-by-step numbers
 pkg/paperback-core/     upstream paperback library (cryptography, PDF drawing)
 src/                    upstream paperback command-line tool (unchanged)
-build.sh                test / build / serve / check-paper / example / publish / clean
+build.sh                test / build / serve / check-paper / example / simulate / publish / clean
 dist/                   the built app (made by build.sh, not in git)
 docs/
   decisions.md            why things are the way they are
+  simulations/            what the simulations found, the fixes, and both full result tables
   walkthrough/            screenshots and PDFs of the run shown at the top of this README
   UPSTREAM-README.md      paperback's own README
 ```
@@ -217,7 +241,7 @@ The flow when someone taps "Split": `app.js` → `BackupSet` in `bindings.rs` �
 Cryptography (all upstream, see `DESIGN.md`): the secret is encrypted with ChaCha20-Poly1305 under a random key; the key is split with Shamir's Secret Sharing; every page is signed with Ed25519 so altered or mixed-up pages are detected; each shard is encrypted with its own 24 codewords.
 
 Added by tenon:
-- **Hand-off codes** (`TENON1 S ...` / `TENON1 M ...`): a shard or main document packed into QR text for screen-to-camera transfer. Never printed.
+- **Hand-off codes** (`TENON1 S ...` / `TENON1 M ...`, and `GS` / `GM` for break-glass documents): a shard or main document packed into QR text for screen-to-camera transfer. Never printed.
 - **Scribble secrets**: `SHA-256(label ‖ 32 system-random bytes ‖ scribble data)`. System randomness is always included, so scribbles can only add randomness.
 - **Recovery sheet**: one or two extra pages of fine print at the end of every PDF (see above).
 - **QR reading** in Rust (the `rqrr` library), so there is no JavaScript dependency.
@@ -248,6 +272,7 @@ If Rust on your machine needs special settings (a `PATH`, `RUSTUP_HOME`), put `e
 ./build.sh serve    # build, then open http://localhost:8377
 ./build.sh check-paper   # prove the recovery steps printed on the PDFs work
 ./build.sh example       # remake the worked example in examples/2-of-3
+./build.sh simulate      # drive the app in Chrome, Firefox and Safari like people would
 ./build.sh publish       # build and put the app on the public website
 ./build.sh clean    # delete dist/ and target/
 ```
@@ -255,6 +280,8 @@ If Rust on your machine needs special settings (a `PATH`, `RUSTUP_HOME`), put `e
 `check-paper` makes fresh backups and recovers them with `tools/check_printed_algorithm.py`, a separate Python program that shares no code with tenon or paperback and follows only the printed steps. It needs `python3 -m pip install cryptography`. Run it whenever `recovery_sheet.txt` changes.
 
 `example` replaces `examples/2-of-3` with a fresh backup of the public example secret: PDFs, page pictures and a README in which every number is computed by `tools/explain_example.py`. It needs `pdftoppm` (`brew install poppler`) and the Python package `cryptography`.
+
+`simulate` opens the built app in the Google Chrome, Firefox and Safari installed on this Mac and operates it by script: three-device meetings (one splits, one receives a shard from the other's screen, one recovers from pictures of the pages), then mistakes, poor pictures, missing cameras and accidental reloads. It prints every check that failed and exits with an error if any did. `./build.sh simulate --only firefox` runs part of it; `--out FILE.md` writes the full table. What it covers and what it cannot: [docs/simulations/README.md](docs/simulations/README.md). It needs `pdftoppm` and `pdftotext` (`brew install poppler`).
 
 Look at the printed pages: the PDFs in `examples/2-of-3`, or `cargo run -p tenon-web --example sample_pdfs -- some-folder` for a throwaway backup's PDFs.
 

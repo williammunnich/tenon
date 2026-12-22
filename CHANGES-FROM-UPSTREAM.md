@@ -27,6 +27,7 @@ tenon was forked from paperback at commit `aed348b` (https://github.com/cyphar/p
 | 2026-12-21 | `examples/2-of-3/`, `tools/explain_example.py`, `pkg/tenon-web/examples/make_example.rs` | A worked example (PDFs, page pictures, every number) and the programs that make it. |
 | 2026-12-21 | `docs/walkthrough/` | Screenshots and the ten PDFs of one complete run, shown in the README. |
 | 2026-12-21 | `tools/check_printed_algorithm.py` | Independent check of the recovery steps printed on the PDFs. |
+| 2026-12-21 | `tools/simulate/`, `docs/simulations/` | Device simulations in Chrome, Firefox and Safari, and their findings. |
 
 ## Different output
 

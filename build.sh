@@ -8,6 +8,8 @@
 #         ./build.sh serve   build, then serve dist/ at http://localhost:8377
 #         ./build.sh check-paper   prove the recovery steps printed on the PDFs work
 #         ./build.sh example       remake the worked example in examples/2-of-3
+#         ./build.sh simulate      build, then drive the app in Chrome, Firefox and Safari
+#                                  like people would (docs/simulations/README.md)
 #         ./build.sh publish       build, then put dist/ on the public website (GitHub Pages)
 #         ./build.sh clean   delete dist/ and target/
 # @env    PORT   port for "serve" (default 8377)
@@ -17,7 +19,7 @@
 # command-line tool in the exact version named below. See README.md, "Set up".
 #
 # @author Claude (Anthropic), written for and prompted by William Munnich
-# @date Last edited 2026-12-21
+# @date Last edited 2026-12-22
 
 set -eu
 
@@ -179,11 +181,17 @@ case "${1:-}" in
     build) run_build ;;
     serve) run_serve ;;
     check-paper) run_check_paper ;;
+    simulate)
+        # Drives the built app in Chrome, Firefox and Safari like people would
+        # (three-device meetings, mistakes, accidents). See docs/simulations/README.md.
+        run_build
+        shift
+        python3 tools/simulate/run.py "$@" ;;
     example) run_example ;;
     publish) run_publish ;;
     clean) rm -rf dist target ;;
     *)
-        echo "usage: ./build.sh test|build|serve|check-paper|example|publish|clean" >&2
+        echo "usage: ./build.sh test|build|serve|check-paper|example|simulate|publish|clean" >&2
         exit 2
         ;;
 esac

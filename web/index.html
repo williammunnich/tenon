@@ -106,6 +106,7 @@
           <label>Shards to make <input type="number" id="shard-count" min="1" max="32" value="3" inputmode="numeric"></label>
           <label>Needed to recover <input type="number" id="quorum-size" min="1" max="32" value="2" inputmode="numeric"></label>
         </div>
+        <p id="split-plain" class="hint" role="status"></p>
         <label class="check"><input type="checkbox" id="sealed"> <span><strong>Sealed.</strong> No extra shards can ever be made for this split.</span></label>
         <details id="glass-box">
           <summary>Break-glass copies (sealed, for a lawyer or other trusted holder)</summary>
@@ -119,6 +120,7 @@
           <button type="button" id="split-button" class="primary">Split the secret</button>
         </div>
         <p id="split-error" class="error" hidden></p>
+        <p id="split-locked" class="hint" hidden>The secret and the numbers are locked while the documents below are in memory, so they cannot stop matching. To change anything, tap "Finish and forget everything" first.</p>
       </div>
 
       <div id="split-result" class="card" hidden>
@@ -129,7 +131,9 @@
           <p class="hint">Checked on the documents as they are in this device's memory. To check a printed page, scan it in the Recover tab.</p>
         </div>
         <p>Backup <strong id="result-id" class="mono"></strong>: any <strong id="result-quorum"></strong> of the <strong id="result-total"></strong> key shards, plus the main document, recover the secret.</p>
+        <p class="hint">Every holder needs their own key shard <strong>and a copy of the main document</strong>. Without the main document the key shards recover nothing. Each line shows a tick once its document has been saved, shared or handed off.</p>
         <ul id="result-list" class="items"></ul>
+        <p id="split-device-warning" class="warning" role="status" hidden></p>
 
         <div id="glass-result" hidden>
           <h3>Break-glass copies</h3>
@@ -181,8 +185,10 @@
         <div id="recover-result" hidden>
           <p class="verdict ok verdict-headline">&#10003; Recovered. The key fitted and the secret passed its integrity check, so it is exactly what was split.</p>
           <textarea id="recover-output" rows="4" readonly></textarea>
+          <p id="recover-note" class="hint"></p>
           <div class="actions">
             <button type="button" id="recover-copy" class="secondary">Copy</button>
+            <span id="recover-copy-note" class="hint" role="status"></span>
             <button type="button" id="recover-save" class="secondary">Save as file</button>
           </div>
         </div>

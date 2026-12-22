@@ -2,6 +2,16 @@
 
 Bigger choices, with the date, the reason, and what was rejected. Newest first.
 
+## 2026-12-21 · Simulations drive the real app in three browsers; the app guards against the mistakes they found
+
+- Decided: `./build.sh simulate` opens the built app in the installed Chrome, Firefox and Safari and operates it by an injected script (`tools/simulate/`). A small local server stands in for "the air" between devices and turns PDFs into page pictures. Findings and limits: `docs/simulations/README.md`.
+- Decided, from the findings: lock the Split form while documents are in memory; two taps to forget; ask before leaving the page; ticks on handed-out documents; plain-words summary of the numbers; codeword checking with the BIP-39 word list (position of a wrong word, close words, count, order); every scanner names a code of the wrong kind; Recover accepts hand-off codes and text with spaces; break-glass hand-off codes are marked (`GS`, `GM`) so the receiving device prints the break-glass notice; a warning when one device has saved enough key shards to open the secret; the photo picker no longer forces the camera.
+- Why: the first run found no failure in the cryptography or between browsers, but 24 ways a person could lose a backup or be left without a useful message.
+- Rejected: storing the split or the recovery in the browser so a reload loses nothing. It would put secrets on disk; the page asks before leaving instead.
+- Rejected: a confirmation dialog for "forget". Dialog boxes are easy to tap through and differ between phones; a second tap on the same button with a count of unsaved documents says more.
+- Rejected: installing a browser-automation package (Playwright). The installed browsers are enough, and nothing has to be downloaded.
+- Not changed: hand-off codes of the kinds `S` and `M` made by earlier copies still work.
+
 ## 2026-12-21 · Every page carries its version, and the app can check it
 
 - **Decided:** the recovery sheet of every PDF starts with "MADE WITH tenon X (paper format: F)" and a QR code holding `TENON1 V X F`. The Check tab has a scanner that answers "You are in the correct version" or "You are in the incorrect version ... use tenon X, tag vX". Releases are tagged `vX` in git so that the named version can be fetched.
@@ -93,5 +103,7 @@ Bigger choices, with the date, the reason, and what was rejected. Newest first.
 - Phone-to-phone Bluetooth would need native apps; not planned.
 - QR reading of dense key shard codes from poor pictures (see "Photos are scanned at several sizes").
 - The walk-through PDFs in `docs/walkthrough` predate the version block on the recovery sheet.
-- Not yet tried on real phones.
+- Not yet tried on real phones. The simulations use desktop browsers (Blink, Gecko, WebKit) with phone-sized windows and pretend cameras.
+- A photo taken at a steep angle is not read (the app says so and asks for a flatter photo).
+- Holder names on pages: pages carry only short random names, so people must write on the paper whose it is.
 - Reading a saved PDF file directly on the same phone (today: scan it from paper or another screen, or use a photo).

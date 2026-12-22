@@ -312,3 +312,12 @@ a { color: var(--accent); font-weight: 600; }
 #overlay .actions { justify-content: center; }
 #overlay button.primary { background: #1f3a34; color: #ffffff; }
 #overlay button.secondary { background: #eeeeee; color: #000000; border-color: #cccccc; }
+
+/* A tick after a document's name once it was saved, shared or handed off. */
+.done-mark { color: var(--green, #1f6f43); font-weight: 600; }
+
+/* The "what to do next" line of the recovery progress list. */
+.next-step { font-weight: 600; list-style: "\2192  "; }
+
+/* Locked fields (while a split is in memory) should look locked. */
+textarea[readonly]:not(#recover-output), input:disabled, button:disabled { opacity: 0.6; }

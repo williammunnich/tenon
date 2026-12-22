@@ -127,10 +127,99 @@ async function sharePdf(bytes, fileName) {
  */
 function addPdfButtons(item, getBytes, fileName) {
   const save = make("button", "Save PDF", "secondary");
-  save.addEventListener("click", () => saveFile(getBytes(), fileName, "application/pdf"));
+  save.addEventListener("click", () => {
+    saveFile(getBytes(), fileName, "application/pdf");
+    markDone(item, "saved");
+  });
   const share = make("button", "Share", "secondary");
-  share.addEventListener("click", () => sharePdf(getBytes(), fileName));
+  share.addEventListener("click", async () => {
+    await sharePdf(getBytes(), fileName);
+    markDone(item, "shared");
+  });
   item.append(save, share);
+}
+
+/**
+ * Puts a tick on a document's line once it has left the page in some way, so
+ * the person splitting can see who still has nothing. The app cannot know
+ * whether a save or a scan really succeeded on the other side, so the tick
+ * says what was done here, not that the holder has it.
+ * @param {HTMLElement} item - The document's list line.
+ * @param {string} how - "saved", "shared" or "shown as QR".
+ * @returns {void}
+ */
+function markDone(item, how) {
+  let mark = item.querySelector(".done-mark");
+  if (!mark) {
+    mark = make("span", "", "done-mark");
+    // Right after the title, before the buttons.
+    item.querySelector("strong").after(mark);
+  }
+  const done = new Set(mark.dataset.how ? mark.dataset.how.split(", ") : []);
+  done.add(how);
+  mark.dataset.how = [...done].join(", ");
+  mark.textContent = " \u2713 " + mark.dataset.how;
+  item.classList.add("done");
+  if (how !== "shown as QR") item.classList.add("kept-here");
+  warnIfDeviceHoldsQuorum();
+}
+
+/**
+ * Warns when enough key shards of the normal set were saved or shared from
+ * this one device to open the secret: then the files on this device (and any
+ * cloud backup of them) defeat the split until they are deleted.
+ * @returns {void}
+ */
+function warnIfDeviceHoldsQuorum() {
+  if (!backupSet) return;
+  const needed = Number($("result-quorum").textContent);
+  const kept = document.querySelectorAll("#result-list > li.kept-here[data-shard]").length;
+  const warning = $("split-device-warning");
+  warning.hidden = kept < needed || needed < 2;
+  warning.textContent = kept + " key shards were saved or shared from this one device, and " + needed +
+    " are enough to open the secret. Until those files are deleted (also from Downloads, the trash and any cloud " +
+    "backup), this device alone defeats the split. Safer: let each holder scan their key shard with \"Hand off by QR\", " +
+    "or print each page straight away and delete the file.";
+}
+
+/**
+ * Counts the documents on screen that were never saved, shared or handed off.
+ * @param {string} selector - CSS selector of the document lines to count.
+ * @returns {number} How many have no tick.
+ */
+function countNotDone(selector) {
+  return document.querySelectorAll(selector + ":not(.done)").length;
+}
+
+/**
+ * Makes a dangerous button need two taps: the first tap changes its label to
+ * a warning for a few seconds, the second one inside that time does the thing.
+ * One accidental tap therefore loses nothing.
+ * @param {HTMLButtonElement} button - The button.
+ * @param {function(): string} warning - Returns the label to show after the
+ *   first tap, or "" if there is nothing to lose (then one tap is enough).
+ * @param {function(): void} action - What the confirmed tap does.
+ * @returns {void}
+ */
+function twoTap(button, warning, action) {
+  const label = button.textContent;
+  let timer = null;
+  /** Puts the normal label back. @returns {void} */
+  const disarm = () => {
+    clearTimeout(timer);
+    timer = null;
+    button.textContent = label;
+  };
+  button.addEventListener("click", () => {
+    const text = timer ? "" : warning();
+    if (text) {
+      button.textContent = text;
+      timer = setTimeout(disarm, 6000);
+      return;
+    }
+    disarm();
+    action();
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -145,6 +234,13 @@ function addPdfButtons(item, getBytes, fileName) {
  * camera uses one size per look, in turn.
  */
 const SCAN_SHRINKS = [1, 0.8, 0.65, 0.5, 0.9, 0.72];
+
+/** The live camera reports the same code again after it was out of view this long. */
+const RESCAN_AFTER_MS = 3000;
+
+/** What to do when there is no live camera; added to every camera error. */
+const NO_CAMERA_HELP = "You can still go on: tap \"Use a photo\" to take or pick a picture of the code" +
+  ", or type the text where a text box is offered.";
 
 /**
  * For photos: the longest side is brought down to this many pixels at most.
@@ -161,6 +257,9 @@ const PHOTO_MAX_SIDE = 2800;
  */
 const PHOTO_SCALES = [1, 0.8, 0.65, 0.5, 1.5, 2, 1.25, 1.75, 0.9];
 
+/** More sizes, tried only when PHOTO_SCALES found nothing. */
+const PHOTO_EXTRA_SCALES = [2.5, 3, 1.1, 1.35, 0.7, 0.6, 2.25, 0.4];
+
 /**
  * Reads QR codes from a picture source by drawing it on a canvas.
  * @param {CanvasImageSource} source - A video element or an image.
@@ -169,17 +268,55 @@ const PHOTO_SCALES = [1, 0.8, 0.65, 0.5, 1.5, 2, 1.25, 1.75, 0.9];
  * @param {HTMLCanvasElement} canvas - A scratch canvas, reused between calls.
  * @param {number} [shrink] - Extra scaling (see SCAN_SHRINKS and PHOTO_SCALES).
  * @param {number} [maxSide] - The longest side is first brought down to this many pixels.
+ * @param {boolean} [crisp] - Resize without smoothing (a second way of reading a hard picture).
+ * @param {boolean} [even] - Even out the lighting first (see evenOutLighting).
  * @returns {string[]} The texts of the QR codes found.
  */
-function readCodes(source, width, height, canvas, shrink = 1, maxSide = SCAN_MAX_SIDE) {
+function readCodes(source, width, height, canvas, shrink = 1, maxSide = SCAN_MAX_SIDE, crisp = false, even = false) {
   if (!width || !height) return [];
   const scale = Math.min(1, maxSide / Math.max(width, height)) * shrink;
   canvas.width = Math.round(width * scale);
   canvas.height = Math.round(height * scale);
   const context = canvas.getContext("2d", { willReadFrequently: true });
+  // "crisp" resizes without smoothing: hard pixel edges instead of soft ones.
+  // Some pictures are only read one way, some only the other.
+  context.imageSmoothingEnabled = !crisp;
   context.drawImage(source, 0, 0, canvas.width, canvas.height);
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+  if (even) evenOutLighting(pixels, canvas);
   return JSON.parse(scan_rgba(pixels.data, canvas.width, canvas.height));
+}
+
+/**
+ * Removes shadows and bright patches from a picture, in place: every pixel
+ * is divided by the average brightness of its neighbourhood, so paper comes
+ * out equally light everywhere and ink equally dark. A shadow edge across a
+ * code otherwise looks like part of the code to the reader.
+ * @param {ImageData} pixels - The picture; changed in place.
+ * @param {HTMLCanvasElement} canvas - The canvas the picture came from (its size is used).
+ * @returns {void}
+ */
+function evenOutLighting(pixels, canvas) {
+  // The neighbourhood average is made cheaply: shrink the picture to a
+  // sixteenth and stretch it back with smoothing.
+  const small = document.createElement("canvas");
+  small.width = Math.max(1, Math.round(canvas.width / 16));
+  small.height = Math.max(1, Math.round(canvas.height / 16));
+  small.getContext("2d").drawImage(canvas, 0, 0, small.width, small.height);
+  const wide = document.createElement("canvas");
+  wide.width = canvas.width;
+  wide.height = canvas.height;
+  const context = wide.getContext("2d", { willReadFrequently: true });
+  context.drawImage(small, 0, 0, wide.width, wide.height);
+  const average = context.getImageData(0, 0, wide.width, wide.height).data;
+  const data = pixels.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const here = (data[i] * 299 + data[i + 1] * 587 + data[i + 2] * 114) / 1000;
+    const around = (average[i] * 299 + average[i + 1] * 587 + average[i + 2] * 114) / 1000;
+    // 160 puts "as bright as its surroundings" at a light grey; clamped to 0..255.
+    const value = Math.max(0, Math.min(255, (here / Math.max(around, 1)) * 160));
+    data[i] = data[i + 1] = data[i + 2] = value;
+  }
 }
 
 /**
@@ -202,7 +339,8 @@ function createScanner(container, onText) {
   const photoInput = document.createElement("input");
   photoInput.type = "file";
   photoInput.accept = "image/*";
-  photoInput.capture = "environment";
+  // No "capture" setting on purpose: with it, phones open the camera at once
+  // and a picture that already exists (a scan, a screenshot) cannot be picked.
   photoInput.hidden = true;
   const note = make("p", "", "hint");
   container.append(startButton, photoButton, photoInput, video, note);
@@ -214,6 +352,8 @@ function createScanner(container, onText) {
   // The same code stays in view for many frames; report each text only once
   // until a different one is seen.
   let lastText = "";
+  /** When lastText was last seen, in milliseconds. */
+  let lastTime = 0;
 
   /**
    * Switches the camera off and hides the preview.
@@ -226,6 +366,7 @@ function createScanner(container, onText) {
     stream = null;
     video.srcObject = null;
     video.hidden = true;
+    lastText = "";
     startButton.textContent = "Start camera";
   }
 
@@ -236,7 +377,7 @@ function createScanner(container, onText) {
   async function start() {
     note.textContent = "";
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      note.textContent = "Live camera is not available here. Use a photo instead.";
+      note.textContent = "This browser does not give web pages a live camera. " + NO_CAMERA_HELP;
       return;
     }
     try {
@@ -245,20 +386,40 @@ function createScanner(container, onText) {
         audio: false,
       });
     } catch (error) {
-      note.textContent = "The camera could not be opened (" + error.name + "). Use a photo instead.";
+      // Say what happened in plain words; the browser's own names mean nothing to most people.
+      const blocked = "The camera is blocked for this page. Allow it in the browser's settings for this site, then tap \"Start camera\" again.";
+      const none = "This device has no camera that the browser can use.";
+      const reasons = {
+        NotAllowedError: blocked,
+        SecurityError: blocked,
+        NotFoundError: none,
+        OverconstrainedError: none,
+        NotReadableError: "The camera is in use by another app. Close that app, then tap \"Start camera\" again.",
+        AbortError: "The camera stopped before it could start. Tap \"Start camera\" again.",
+      };
+      note.textContent = (reasons[error.name] || "The camera could not be opened.") + " " + NO_CAMERA_HELP;
       return;
     }
     video.srcObject = stream;
     video.hidden = false;
-    await video.play();
+    try {
+      await video.play();
+    } catch {
+      stop();
+      note.textContent = "The camera picture could not be shown. " + NO_CAMERA_HELP;
+      return;
+    }
     startButton.textContent = "Stop camera";
+    note.textContent = "Hold one code in view so it fills most of the picture. Codes are read by themselves.";
     timer = setInterval(() => {
       tick = (tick + 1) % SCAN_SHRINKS.length;
       for (const text of readCodes(video, video.videoWidth, video.videoHeight, canvas, SCAN_SHRINKS[tick])) {
-        if (text !== lastText) {
-          lastText = text;
-          onText(text);
-        }
+        // Report a code once while it stays in view, but again after it was
+        // away for a while: otherwise a code could never be scanned a second
+        // time, for example after "Forget everything".
+        if (text !== lastText || Date.now() - lastTime > RESCAN_AFTER_MS) onText(text);
+        lastText = text;
+        lastTime = Date.now();
       }
     }, SCAN_INTERVAL_MS);
   }
@@ -269,7 +430,14 @@ function createScanner(container, onText) {
     const file = photoInput.files[0];
     photoInput.value = "";
     if (!file) return;
-    const bitmap = await createImageBitmap(file);
+    note.textContent = "Reading the photo...";
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(file);
+    } catch {
+      note.textContent = "That file could not be opened as a picture. Take a photo, or pick a JPEG or PNG picture.";
+      return;
+    }
     // Try every size and keep each different text once.
     const found = new Set();
     for (const scale of PHOTO_SCALES) {
@@ -278,9 +446,35 @@ function createScanner(container, onText) {
       readCodes(bitmap, bitmap.width, bitmap.height, canvas, scale, PHOTO_MAX_SIDE)
         .forEach((text) => found.add(text));
     }
-    const texts = [...found];
+    // Nothing yet: try harder before giving up (more sizes, and each size
+    // also without smoothing). Slower, so only for pictures that need it.
+    if (found.size === 0) {
+      for (const scale of PHOTO_SCALES.concat(PHOTO_EXTRA_SCALES)) {
+        if (Math.max(bitmap.width, bitmap.height) * scale > PHOTO_MAX_SIDE * 1.3) continue;
+        for (const crisp of [true, false]) {
+          if (!crisp && PHOTO_SCALES.includes(scale)) continue; // already tried above
+          readCodes(bitmap, bitmap.width, bitmap.height, canvas, scale, PHOTO_MAX_SIDE, crisp)
+            .forEach((text) => found.add(text));
+        }
+        if (found.size) break;
+      }
+    }
+    // Still nothing: a shadow or a bright patch may lie across the code.
+    if (found.size === 0) {
+      for (const scale of PHOTO_SCALES) {
+        if (Math.max(bitmap.width, bitmap.height) * scale > PHOTO_MAX_SIDE * 1.3) continue;
+        readCodes(bitmap, bitmap.width, bitmap.height, canvas, scale, PHOTO_MAX_SIDE, false, true)
+          .forEach((text) => found.add(text));
+        if (found.size) break;
+      }
+    }
+    // Shortest first: a picture of a whole page holds the small version and
+    // checksum codes too, and the message that stays on screen should be the
+    // one about the code that matters (the longest).
+    const texts = [...found].sort((a, b) => a.length - b.length);
     bitmap.close();
-    note.textContent = texts.length ? "" : "No QR code found in that photo. Move closer and try again.";
+    note.textContent = texts.length ? "" : "No QR code could be read in that photo. Take it again with one code " +
+      "filling most of the picture: sharp, flat, evenly lit and whole (all four edges of the code visible).";
     texts.forEach(onText);
   });
 
@@ -316,10 +510,13 @@ function showTab(name) {
  * Shows hand-off codes full screen, one at a time.
  * @param {string} title - What is being handed off, shown above the code.
  * @param {string[]} codes - The texts to show as QR codes, in order.
+ * @param {HTMLElement} [item] - The document's list line, ticked once every code was shown.
  * @returns {void}
  */
-function showOverlay(title, codes) {
+function showOverlay(title, codes, item) {
   let index = 0;
+  /** Which codes have been on screen; the line is ticked when all were. */
+  const shown = new Set();
 
   /**
    * Draws the current code.
@@ -329,6 +526,8 @@ function showOverlay(title, codes) {
     // qr_svg returns SVG markup made by our own Rust code from our own data,
     // so placing it in the page as markup is safe.
     $("overlay-qr").innerHTML = qr_svg(codes[index]);
+    shown.add(index);
+    if (item && shown.size === codes.length) markDone(item, "shown as QR");
     $("overlay-step").textContent = codes.length > 1 ? "Code " + (index + 1) + " of " + codes.length : "";
     $("overlay-next").hidden = codes.length < 2;
   }
@@ -360,6 +559,12 @@ let backupSet = null;
  */
 let breakGlassSets = [];
 
+/** The last secret this page generated; it may be replaced without asking. */
+let lastGenerated = null;
+
+/** The typed secret the user was already warned about replacing (the next tap replaces it). */
+let replaceWarnedFor = null;
+
 /** Raw numbers from scribbles: x, y and time of every point. */
 let scribblePoints = [];
 
@@ -370,7 +575,15 @@ let scribblePoints = [];
  */
 function updateSecretSize(maxBytes) {
   const bytes = new TextEncoder().encode($("secret-input").value).length;
-  $("secret-size").textContent = bytes + " of " + maxBytes + " bytes";
+  let text = bytes + " of " + maxBytes + " bytes";
+  if (bytes > maxBytes) text += ". Too long: shorten it, or protect the password of an encrypted file instead of the file.";
+  // Spaces and line breaks at the ends cannot be seen but are part of the
+  // secret; a password with a stray one copied in will not work later.
+  const value = $("secret-input").value;
+  if (value && value !== value.trim()) {
+    text += ". Note: it starts or ends with a space or a line break. That is kept exactly; delete it unless it belongs to the secret.";
+  }
+  $("secret-size").textContent = text;
 }
 
 /**
@@ -616,12 +829,26 @@ function clearEntropy() {
  */
 function generateSecret(maxBytes) {
   showError($("entropy-error"));
+  if (backupSet) {
+    showError($("entropy-error"), "A split is in memory below. Tap \"Finish and forget everything\" before making another secret.");
+    return;
+  }
   if (!hasHumanEntropy()) {
     showError($("entropy-error"), "Add something first: at least " + SCRIBBLE_TARGET_POINTS +
       " scribble points, some typing, camera noise, or another phone's contribution.");
     return;
   }
-  $("secret-input").value = generate_secret(packEntropy());
+  // Never silently replace a secret somebody typed: ask for a second tap.
+  const current = $("secret-input").value;
+  if (current && current !== lastGenerated && current !== replaceWarnedFor) {
+    replaceWarnedFor = current;
+    showError($("entropy-error"), "The secret box already holds text that was typed in. " +
+      "Tap \"Make secret\" again to replace it with a new random secret.");
+    return;
+  }
+  replaceWarnedFor = null;
+  lastGenerated = generate_secret(packEntropy());
+  $("secret-input").value = lastGenerated;
   updateSecretSize(maxBytes);
   clearEntropy();
 }
@@ -673,19 +900,20 @@ function renderSet(list, set, filePrefix, mainNote) {
   addPdfButtons(mainItem, () => set.main_pdf(), filePrefix + "main_document-" + summary.document_id + ".pdf");
   const mainHandoff = make("button", "Hand off by QR", "secondary");
   mainHandoff.addEventListener("click", () =>
-    showOverlay("Main document " + summary.document_id, JSON.parse(set.main_handoff())));
+    showOverlay("Main document " + summary.document_id, JSON.parse(set.main_handoff()), mainItem));
   mainItem.append(mainHandoff);
   list.append(mainItem);
 
   summary.shards.forEach((shard, index) => {
     const item = make("li");
+    item.dataset.shard = index;
     const title = summary.shards.length === 1 ? "Key shard" : "Key shard " + (index + 1);
     item.append(make("strong", title + " (" + shard.id + ")"));
     addPdfButtons(item, () => set.shard_pdf(index),
       filePrefix + "key_shard-" + summary.document_id + "-" + shard.id + ".pdf");
     const handoff = make("button", "Hand off by QR", "secondary");
     handoff.addEventListener("click", () =>
-      showOverlay(title + ": show only to its holder", [set.shard_handoff(index)]));
+      showOverlay(title + ": show only to its holder", [set.shard_handoff(index)], item));
     item.append(handoff);
     list.append(item);
   });
@@ -698,16 +926,27 @@ function renderSet(list, set, filePrefix, mainNote) {
  */
 function split() {
   showError($("split-error"));
-  forgetSplit(false);
+  // A second tap must never replace documents that may already be handed out.
+  if (backupSet) {
+    showError($("split-error"), "This secret is already split: the documents are below. " +
+      "To split again, tap \"Finish and forget everything\" first. Shards from two different splits do not work together.");
+    return;
+  }
+  const numbers = readSplitNumbers();
+  if (numbers.error) {
+    showError($("split-error"), numbers.error);
+    return;
+  }
+  const { shardCount, quorumSize, glassCount } = numbers;
+  if (!$("secret-input").value) {
+    showError($("split-error"), "Type the secret to protect in the box at the top first, or make a new random one.");
+    return;
+  }
   const secret = new TextEncoder().encode($("secret-input").value);
-  const shardCount = Number($("shard-count").value);
-  const quorumSize = Number($("quorum-size").value);
   // Break-glass copies protect their own secret if one was typed, else the same secret.
-  const glassCount = Number($("glass-count").value) || 0;
   const glassText = $("glass-secret").value;
   const glassSecret = glassText ? new TextEncoder().encode(glassText) : secret;
   try {
-    if (glassCount < 0 || glassCount > 8) throw new Error("Make between 0 and 8 break-glass copies.");
     backupSet = new BackupSet(secret, quorumSize, shardCount, $("sealed").checked);
     for (let i = 0; i < glassCount; i++) breakGlassSets.push(BackupSet.break_glass(glassSecret));
   } catch (error) {
@@ -737,8 +976,85 @@ function split() {
   showVerification([{ name: "Key shards", set: backupSet, secret }].concat(
     breakGlassSets.map((set, index) => ({ name: "Break-glass copy " + (index + 1), set, secret: glassSecret }))));
 
+  lockSplitForm(true);
   $("split-result").hidden = false;
   $("split-result").scrollIntoView({ behavior: "smooth" });
+}
+
+/** The form fields of Split that are locked while documents are in memory. */
+const SPLIT_FIELDS = ["secret-input", "shard-count", "quorum-size", "sealed", "glass-count", "glass-secret", "split-button"];
+
+/**
+ * Locks or unlocks the Split form. While documents are in memory the secret
+ * and the numbers must not change, or the screen would show one thing and the
+ * documents hold another.
+ * @param {boolean} locked - True to lock.
+ * @returns {void}
+ */
+function lockSplitForm(locked) {
+  for (const id of SPLIT_FIELDS) {
+    // The secret stays selectable (read-only), the rest is switched off.
+    if (id === "secret-input" || id === "glass-secret") $(id).readOnly = locked;
+    else $(id).disabled = locked;
+  }
+  $("split-locked").hidden = !locked;
+}
+
+/**
+ * Reads and checks the three numbers of the Split form.
+ * @returns {{shardCount: number, quorumSize: number, glassCount: number, error: string}}
+ *   The numbers, and a sentence in `error` if they cannot be used ("" if fine).
+ */
+function readSplitNumbers() {
+  const maxShards = Number($("shard-count").max);
+  const shardCount = Number($("shard-count").value);
+  const quorumSize = Number($("quorum-size").value);
+  const glassText = $("glass-count").value.trim();
+  const glassCount = glassText === "" ? 0 : Number(glassText);
+  let error = "";
+  // An empty or non-number field reads as "" in a number box.
+  if ($("shard-count").value.trim() === "" || !Number.isInteger(shardCount) || shardCount < 1 || shardCount > maxShards) {
+    error = "\"Shards to make\" must be a whole number from 1 to " + maxShards + ".";
+  } else if ($("quorum-size").value.trim() === "" || !Number.isInteger(quorumSize) || quorumSize < 1) {
+    error = "\"Needed to recover\" must be a whole number, at least 1.";
+  } else if (quorumSize > shardCount) {
+    error = "\"Needed to recover\" (" + quorumSize + ") cannot be more than \"Shards to make\" (" + shardCount +
+      "): nobody could ever recover the secret.";
+  } else if (!Number.isInteger(glassCount) || glassCount < 0 || glassCount > 8) {
+    error = "Break-glass copies must be a whole number from 0 to 8.";
+  }
+  return { shardCount, quorumSize, glassCount, error };
+}
+
+/**
+ * Says in plain words what the chosen numbers mean, under the number boxes,
+ * so a misunderstanding shows before the split and not at recovery.
+ * @returns {void}
+ */
+function describeSplit() {
+  const { shardCount: total, quorumSize: needed, glassCount, error } = readSplitNumbers();
+  if (error) {
+    $("split-plain").textContent = error;
+    return;
+  }
+  let text;
+  if (total === 1) {
+    text = "One key shard: whoever holds it and the main document can open the secret alone. Nothing is shared between people.";
+  } else if (needed === 1) {
+    text = "Careful: with \"needed\" at 1, each of the " + total + " holders can open the secret alone. " +
+      "For shared control, make it at least 2.";
+  } else if (needed === total) {
+    text = "All " + total + " holders must take part. Careful: if a single key shard is lost, the secret is lost for good.";
+  } else {
+    text = "Any " + needed + " of the " + total + " holders together can open the secret; " + (needed - 1) +
+      (needed === 2 ? " alone cannot. " : " together cannot. ") + "Up to " + (total - needed) +
+      " key shard" + (total - needed === 1 ? "" : "s") + " can be lost and it still works.";
+  }
+  if (glassCount > 0) {
+    text += " Plus " + glassCount + " break-glass cop" + (glassCount === 1 ? "y" : "ies") +
+      ": each one opens its secret alone.";
+  }
+  $("split-plain").textContent = text;
 }
 
 /**
@@ -754,7 +1070,10 @@ function forgetSplit(clearSecret) {
   $("result-list").replaceChildren();
   $("glass-sets").replaceChildren();
   $("split-result").hidden = true;
+  $("split-device-warning").hidden = true;
+  lockSplitForm(false);
   if (clearSecret) {
+    lastGenerated = null;
     $("glass-secret").value = "";
     $("secret-input").value = "";
     $("secret-input").dispatchEvent(new Event("input"));
@@ -789,7 +1108,8 @@ function onReceiveText(text) {
   }
   const bytes = received.pdf();
   const fileName = received.file_name();
-  const label = received.kind() === "key_shard" ? "Key shard" : "Main document";
+  let label = received.kind() === "key_shard" ? "Key shard" : "Main document";
+  if (fileName.startsWith("BREAK-GLASS-")) label = "Break-glass " + label.toLowerCase();
   received.free();
   receiveSession.free();
   receiveSession = new ReceiveSession();
@@ -798,7 +1118,8 @@ function onReceiveText(text) {
   item.append(make("strong", label + " received"), make("div", fileName, "hint"));
   addPdfButtons(item, () => bytes, fileName);
   $("receive-list").prepend(item);
-  $("receive-status").textContent = "Done. Save or print the PDF, then close this page.";
+  $("receive-status").textContent = "Received. It is only in this page's memory: tap Save PDF or Share now. " +
+    "You also need the main document, if you do not have it yet.";
 }
 
 /* ------------------------------------------------------------------ */
@@ -807,6 +1128,9 @@ function onReceiveText(text) {
 
 /** The recovery in progress. */
 let recoverySession = null;
+
+/** Codewords typed so far into each waiting shard's box: checksum -> text. */
+const typedCodewords = new Map();
 
 /** The recovered secret, kept only so "Save as file" can write the exact bytes. */
 let recoveredBytes = null;
@@ -829,8 +1153,11 @@ function onRecoverText(text) {
     main_part: "Main document code stored. " + result.remaining + " more to scan.",
     main_complete: "Main document complete.",
     shard: "Key shard stored. Type its codewords below.",
+    shard_unlocked: "Key shard " + result.id + " added and unlocked (the hand-off code carried its codewords).",
     checksum: "That is a checksum code. It is not needed; scan the other codes.",
-    duplicate: "Already scanned.",
+    version: "That is the page's version code: it only says which tenon version made the page (the Check tab " +
+      "reads it). For recovery, scan the larger codes on the first page.",
+    duplicate: "That code was already scanned. Nothing was added twice.",
   };
   $("recover-message").textContent = messages[result.kind] || "";
   renderRecovery();
@@ -842,6 +1169,11 @@ function onRecoverText(text) {
  */
 function renderRecovery() {
   const status = JSON.parse(recoverySession.status());
+  // Keep what was typed so far: the boxes are rebuilt whenever another code is
+  // scanned, and half-typed codewords must not vanish.
+  for (const box of document.querySelectorAll("#recover-locked details")) {
+    typedCodewords.set(box.dataset.checksum, box.querySelector("textarea").value);
+  }
   const list = $("recover-status");
   list.replaceChildren();
 
@@ -863,6 +1195,7 @@ function renderRecovery() {
   status.locked_shards.forEach((checksum) => {
     const box = make("details");
     box.open = true;
+    box.dataset.checksum = checksum;
     box.append(make("summary", "Key shard waiting for codewords"));
     const line = make("p", "Checksum: ", "hint");
     line.append(make("code", checksum));
@@ -871,22 +1204,54 @@ function renderRecovery() {
     words.placeholder = "The 24 codewords from this shard's page, in order";
     words.autocapitalize = "off";
     words.spellcheck = false;
+    words.autocomplete = "off";
+    words.value = typedCodewords.get(checksum) || "";
     const error = make("p", "", "error");
     error.hidden = true;
     const unlock = make("button", "Unlock");
     unlock.addEventListener("click", () => {
       try {
         recoverySession.unlock_shard(checksum, words.value);
+        typedCodewords.delete(checksum);
+        box.remove(); // so its old text is not kept by renderRecovery
         renderRecovery();
       } catch (problem) {
         showError(error, problem.message);
       }
     });
-    box.append(line, words, unlock, error);
+    const drop = make("button", "Remove this shard", "secondary");
+    drop.addEventListener("click", () => {
+      recoverySession.drop_locked(checksum);
+      typedCodewords.delete(checksum);
+      box.remove();
+      renderRecovery();
+    });
+    box.append(line, words, unlock, drop, error);
     locked.append(box);
   });
 
+  // One line that says what to do next, so nobody has to guess.
+  const missing = status.quorum_size === null ? null : status.quorum_size - status.unlocked_shards.length;
+  let next;
+  if (status.ready) next = "Everything needed is here. Tap \"Recover the secret\".";
+  else if (status.locked_shards.length) next = "Next: type the 24 codewords for the key shard below and tap Unlock.";
+  else if (!status.document_id && status.main_parts_remaining) next = "Next: scan the other code(s) of the main document.";
+  else if (!status.document_id && status.unlocked_shards.length) next = "Next: scan the main document. Key shards alone recover nothing.";
+  else if (!status.document_id) next = "Start by scanning the main document or any key shard. The order does not matter.";
+  else next = "Next: scan " + (missing === 1 ? "1 more key shard" : missing + " more key shards") + " of backup " + status.document_id + ".";
+  list.append(make("li", next, "next-step"));
+
   $("recover-button").disabled = !status.ready;
+}
+
+/**
+ * Says whether the Recover tab holds anything that a reload would lose.
+ * @returns {boolean} True if any code was scanned or a secret is shown.
+ */
+function recoveryHasWork() {
+  if (recoveredBytes) return true;
+  const status = JSON.parse(recoverySession.status());
+  return status.main_parts_remaining !== null || status.locked_shards.length > 0 || status.unlocked_shards.length > 0;
 }
 
 /**
@@ -910,7 +1275,13 @@ function recover() {
     text = "(This secret is not text: " + recoveredBytes.length + " bytes. Use Save as file.)";
   }
   $("recover-output").value = text;
+  // Say how long it is and warn about invisible characters at the ends, which
+  // are easy to lose when copying a password by eye.
+  let note = "Recovered and checked against the signatures on the pages: " + recoveredBytes.length + " bytes.";
+  if (text !== text.trim()) note += " It starts or ends with a space or a line break; that is part of the secret as it was split.";
+  $("recover-note").textContent = note;
   $("recover-result").hidden = false;
+  $("recover-result").scrollIntoView({ behavior: "smooth" });
 }
 
 /**
@@ -921,7 +1292,11 @@ function forgetRecovery() {
   if (recoverySession) recoverySession.free();
   recoverySession = new RecoverySession();
   recoveredBytes = null;
+  typedCodewords.clear();
+  $("recover-locked").replaceChildren();
   $("recover-output").value = "";
+  $("recover-note").textContent = "";
+  $("recover-copy-note").textContent = "";
   $("recover-result").hidden = true;
   $("recover-paste").value = "";
   $("recover-message").textContent = "";
@@ -973,7 +1348,14 @@ async function main() {
   scanners.push(createScanner($("entropy-scanner"), onEntropyText));
   renderEntropy();
   $("split-button").addEventListener("click", split);
-  $("forget-split").addEventListener("click", () => forgetSplit(true));
+  twoTap($("forget-split"), () => {
+    if (!backupSet) return "";
+    const left = countNotDone("#split-result ul.items > li");
+    return left ? "Tap again to forget. " + left + " document" + (left === 1 ? " was" : "s were") + " never saved or handed off"
+      : "Tap again to forget everything";
+  }, () => forgetSplit(true));
+  for (const id of ["shard-count", "quorum-size", "glass-count"]) $(id).addEventListener("input", describeSplit);
+  describeSplit();
 
   // Receive
   receiveSession = new ReceiveSession();
@@ -983,13 +1365,27 @@ async function main() {
   recoverySession = new RecoverySession();
   scanners.push(createScanner($("recover-scanner"), onRecoverText));
   $("recover-paste-button").addEventListener("click", () => {
+    if (!$("recover-paste").value.trim()) {
+      showError($("recover-error"), "The box is empty. Type or paste the text of a code first: it is printed next to each code.");
+      return;
+    }
     onRecoverText($("recover-paste").value);
-    $("recover-paste").value = "";
+    // Keep the text if it was refused, so a typing slip can be corrected.
+    if ($("recover-error").hidden) $("recover-paste").value = "";
   });
   $("recover-button").addEventListener("click", recover);
-  $("recover-copy").addEventListener("click", () => navigator.clipboard.writeText($("recover-output").value));
+  $("recover-copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("recover-output").value);
+      $("recover-copy-note").textContent = "Copied. Other apps can read the clipboard, and it may sync to your other " +
+        "devices: paste it where it is needed, then copy something else.";
+    } catch {
+      $("recover-output").select();
+      $("recover-copy-note").textContent = "This browser did not allow copying. The text is selected: copy it by hand.";
+    }
+  });
   $("recover-save").addEventListener("click", () => saveFile(recoveredBytes, "recovered-secret.bin", "application/octet-stream"));
-  $("forget-recover").addEventListener("click", forgetRecovery);
+  twoTap($("forget-recover"), () => (recoveryHasWork() ? "Tap again to forget what was scanned" : ""), forgetRecovery);
   renderRecovery();
 
   // How it works: show the exact text that is printed on every PDF.
@@ -1011,6 +1407,18 @@ async function main() {
         $("selftest-result").textContent = "FAILED: " + error.message;
       }
     }, 30);
+  });
+
+  // Ask before the page is closed or reloaded while it holds something that
+  // exists nowhere else. (Browsers show their own fixed question; the text
+  // cannot be chosen.) Nothing is ever stored, so a reload loses it all.
+  window.addEventListener("beforeunload", (event) => {
+    const unsavedSplit = backupSet && countNotDone("#split-result ul.items > li") > 0;
+    const unsavedReceived = countNotDone("#receive-list > li") > 0;
+    if (unsavedSplit || unsavedReceived || recoveryHasWork()) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
   });
 
   updateOnlineWarning();

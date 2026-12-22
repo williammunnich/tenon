@@ -74,12 +74,16 @@ pub struct MadeShard {
     pub pdf: Vec<u8>,
     /// The exact text inside the shard's main QR code.
     pub qr_payload: String,
+    /// True if this shard belongs to a break-glass set (see `make_break_glass`).
+    pub break_glass: bool,
     /// The 24 codewords that decrypt this shard. Printed on its PDF.
     pub codewords: Vec<String>,
 }
 
 /// Everything `make_backup` produces.
 pub struct MadeBackup {
+    /// True if this is a break-glass set (see `make_break_glass`).
+    pub break_glass: bool,
     /// Short name of the backup, like "k65ajmuc". Printed on every page.
     pub document_id: String,
     /// How many shards are needed to recover the secret.
@@ -213,6 +217,7 @@ fn build_backup(
             .encrypt()
             .map_err(|err| format!("Could not encrypt a key shard: {}", err))?;
         shards.push(MadeShard {
+            break_glass: notice.is_some(),
             id: shard.id(),
             checksum: encrypted.checksum_string(),
             pdf: key_shard_pdf(&encrypted, &codewords, notice)?,
@@ -222,6 +227,7 @@ fn build_backup(
     }
 
     Ok(MadeBackup {
+        break_glass: notice.is_some(),
         document_id: main_document.id(),
         quorum_size,
         main_checksum: main_document.checksum_string(),
@@ -548,6 +554,120 @@ pub fn check_version(text: &str) -> VersionVerdict {
     }
 }
 
+/// Tidies codewords as a person might type them: any capitals, one per line,
+/// numbered ("1. hen 2. shallow"), with commas or extra spaces. Everything
+/// that is not a letter separates words, and numbers are dropped.
+///
+/// @param text What was typed.
+/// @return The words, lower case, in order.
+pub fn normalize_codewords(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Says whether two words differ by one changed, missing or extra letter, or
+/// by two neighbouring letters swapped: the usual typing and reading slips.
+///
+/// @param a One word.
+/// @param b The other word.
+/// @return True if they are that close (and not equal).
+fn one_slip_apart(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a == b || a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    let (short, long) = if a.len() <= b.len() {
+        (&a, &b)
+    } else {
+        (&b, &a)
+    };
+    let same_start = short
+        .iter()
+        .zip(long.iter())
+        .take_while(|(x, y)| x == y)
+        .count();
+    if short.len() == long.len() {
+        // One letter changed, or two neighbours swapped.
+        let rest_equal = short[same_start + 1..] == long[same_start + 1..];
+        let swapped = same_start + 1 < short.len()
+            && short[same_start] == long[same_start + 1]
+            && short[same_start + 1] == long[same_start]
+            && short[same_start + 2..] == long[same_start + 2..];
+        rest_equal || swapped
+    } else {
+        // One letter missing from the shorter word.
+        short[same_start..] == long[same_start + 1..]
+    }
+}
+
+/// Checks typed codewords before they are tried on a shard, and explains the
+/// first problem in a way that helps a person find it on the page.
+///
+/// @param words The words from `normalize_codewords`.
+/// @return Nothing if they are 24 real codewords whose built-in check adds up.
+/// @throws String What is wrong: the count, a word that is not a codeword
+///   (with close real codewords), or a set that does not add up.
+pub fn explain_codewords(words: &[String]) -> Result<(), String> {
+    use bip39::{ErrorKind, Language, Mnemonic};
+
+    if words.is_empty() {
+        return Err("Type the 24 codewords printed at the bottom of this key shard's page.".into());
+    }
+    let all_words = Language::English.wordlist().get_words_by_prefix("");
+    let mut unknown = Vec::new();
+    for (position, word) in words.iter().enumerate() {
+        if all_words.binary_search(&word.as_str()).is_ok() {
+            continue;
+        }
+        let close: Vec<&str> = all_words
+            .iter()
+            .copied()
+            .filter(|real| one_slip_apart(word, real))
+            .take(4)
+            .collect();
+        unknown.push(if close.is_empty() {
+            format!("word {} (\"{}\") is not a codeword", position + 1, word)
+        } else {
+            format!(
+                "word {} (\"{}\") is not a codeword; did you mean {}?",
+                position + 1,
+                word,
+                close.join(" or ")
+            )
+        });
+    }
+    if !unknown.is_empty() {
+        return Err(format!(
+            "Check the spelling: {}.",
+            unknown.into_iter().take(5).collect::<Vec<_>>().join("; ")
+        ));
+    }
+    if words.len() != 24 {
+        return Err(format!(
+            "There are {} words here, but a key shard has exactly 24. {}",
+            words.len(),
+            if words.len() < 24 {
+                "A word is missing: count them against the page, row by row."
+            } else {
+                "There is a word too many: one may be typed twice."
+            }
+        ));
+    }
+    match Mnemonic::from_phrase(&words.join(" "), Language::English) {
+        Ok(_) => Ok(()),
+        Err(ErrorKind::InvalidChecksum) => Err(
+            "All 24 are real codewords, but together they do not add up. Usually two words \
+             are in the wrong order, or one was swapped for a different real word. Read \
+             them again from the page: left to right, top row first."
+                .into(),
+        ),
+        Err(other) => Err(format!("The codewords are not valid: {}.", other)),
+    }
+}
+
 /// What one scanned or pasted piece of text turned out to be.
 #[derive(Debug, PartialEq, Eq)]
 enum Parsed {
@@ -569,8 +689,11 @@ enum Parsed {
 /// @return What kind of code it is, with its raw bytes.
 /// @throws String If the text is not from a tenon or paperback document.
 fn parse_code(text: &str) -> Result<Parsed, String> {
-    const NOT_OURS: &str = "This is not a code from a tenon or paperback document.";
-    let stripped = wire::multibase_strip(text.trim()).map_err(|_| NOT_OURS.to_string())?;
+    const NOT_OURS: &str = "This is not a code from a tenon or paperback document. If you typed \
+                            or pasted it, a character is missing or wrong: compare it with the page.";
+    // People paste codes with spaces or line breaks in them; none belong there.
+    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let stripped = wire::multibase_strip(&compact).map_err(|_| NOT_OURS.to_string())?;
     let (_, bytes) = multibase::decode(&stripped).map_err(|_| NOT_OURS.to_string())?;
 
     // Main document parts always start with the two letters "Pb".
@@ -596,8 +719,14 @@ pub enum Scanned {
     MainComplete,
     /// A new key shard was stored. It still needs its codewords.
     Shard { checksum: String },
+    /// A hand-off code was scanned: the shard came with its codewords and is
+    /// already unlocked. `id` is the shard's short name.
+    ShardUnlocked { id: String },
     /// A checksum code was scanned. Nothing to do; scan the other codes.
     Checksum,
+    /// The page's small version code was scanned. Not an error: a photo of a
+    /// whole page contains it next to the codes that matter.
+    Version,
     /// This code was already scanned.
     Duplicate,
 }
@@ -656,6 +785,39 @@ impl Recovery {
     /// @return What the code was and what it changed.
     /// @throws String If the code is foreign, damaged, or from another backup.
     pub fn add_text(&mut self, text: &str) -> Result<Scanned, String> {
+        // Codes made by tenon itself start with "TENON1" and a kind letter.
+        let mut fields = text.split_whitespace();
+        if fields.next() == Some(HANDOFF_PREFIX) {
+            return match fields.next() {
+                // A hand-off code holds a shard and its codewords: take both.
+                Some("S") | Some("GS") => {
+                    let payload = fields.next().ok_or("The hand-off code is cut short.")?;
+                    let words: Vec<&str> = fields.collect();
+                    match self.add_text(payload)? {
+                        Scanned::Shard { checksum } => self
+                            .unlock_shard(&checksum, &words.join(" "))
+                            .map(|id| Scanned::ShardUnlocked { id }),
+                        other => Ok(other),
+                    }
+                }
+                Some("M") | Some("GM") => {
+                    let payload = fields.next().ok_or("The hand-off code is cut short.")?;
+                    self.add_text(payload)
+                }
+                Some("E") => Err(
+                    "That is a randomness contribution from another phone. It is \
+                                  used in Split, under \"Make a new random secret together\", \
+                                  not for recovery."
+                        .into(),
+                ),
+                Some("V") => Ok(Scanned::Version),
+                _ => Err(
+                    "This tenon code is of a kind this version does not know. Scan the \
+                          page's version code in the Check tab."
+                        .into(),
+                ),
+            };
+        }
         match parse_code(text)? {
             Parsed::Checksum => Ok(Scanned::Checksum),
             Parsed::MainPart(bytes) => self.add_main_part(&bytes),
@@ -726,18 +888,35 @@ impl Recovery {
             .iter()
             .position(|shard| shard.checksum_string() == checksum)
             .ok_or_else(|| "That key shard is not waiting for codewords.".to_string())?;
-        let words: Vec<String> = codewords.split_whitespace().map(str::to_owned).collect();
+        let words = normalize_codewords(codewords);
+        explain_codewords(&words)?;
+        // The words are 24 real codewords in a valid order, so if they do not
+        // open this shard they are another shard's.
         let shard = self.locked[index].decrypt(&words).map_err(|_| {
-            "Those codewords do not open this key shard. Check the spelling and the order."
+            "These are valid codewords, but not the codewords of this key shard. Each key shard \
+             has its own 24 words: use the ones printed on the same page as the code you scanned \
+             (compare the checksum shown here with the page)."
                 .to_string()
         })?;
 
         if let Some(main) = &self.main {
             if shard.document_id() != main.id() {
                 return Err(format!(
-                    "This key shard is for backup {}, but the main document is backup {}.",
+                    "This key shard is for a different backup ({}) than the main document ({}). \
+                     Pages only work together if they show the same backup name. A break-glass \
+                     key shard only works with its own break-glass main document.",
                     shard.document_id(),
                     main.id()
+                ));
+            }
+        }
+        if let Some(first) = self.unlocked.first() {
+            if shard.document_id() != first.document_id() {
+                return Err(format!(
+                    "This key shard is for a different backup ({}) than the key shard already \
+                     unlocked ({}). Pages only work together if they show the same backup name.",
+                    shard.document_id(),
+                    first.document_id()
                 ));
             }
         }
@@ -748,6 +927,16 @@ impl Recovery {
             self.unlocked.push(shard);
         }
         Ok(id)
+    }
+
+    /// Takes a scanned, still locked shard out again. For a shard that was
+    /// scanned by mistake (wrong backup) or whose codewords are lost.
+    ///
+    /// @param checksum Which locked shard.
+    pub fn drop_locked(&mut self, checksum: &str) {
+        self.locked
+            .retain(|shard| shard.checksum_string() != checksum);
+        self.seen_shards.retain(|seen| seen != checksum);
     }
 
     /// Reports progress for the screen.
@@ -882,9 +1071,12 @@ pub struct Received {
 /// @param shard The shard to hand off.
 /// @return The text to show as one QR code.
 pub fn handoff_shard(shard: &MadeShard) -> String {
+    // "GS" marks a break-glass shard, so the receiving device prints the
+    // break-glass notice on the PDF it builds.
     format!(
-        "{} S {} {}",
+        "{} {} {} {}",
         HANDOFF_PREFIX,
+        if shard.break_glass { "GS" } else { "S" },
         shard.qr_payload,
         shard.codewords.join(" ")
     )
@@ -901,7 +1093,10 @@ pub fn handoff_main(backup: &MadeBackup) -> Vec<String> {
     backup
         .main_qr_payloads
         .iter()
-        .map(|part| format!("{} M {}", HANDOFF_PREFIX, part))
+        .map(|part| {
+            let kind = if backup.break_glass { "GM" } else { "M" };
+            format!("{} {} {}", HANDOFF_PREFIX, kind, part)
+        })
         .collect()
 }
 
@@ -932,10 +1127,35 @@ impl Receiver {
     pub fn add_text(&mut self, text: &str) -> Result<Option<Received>, String> {
         let mut fields = text.split_whitespace();
         if fields.next() != Some(HANDOFF_PREFIX) {
-            return Err("This is not a tenon hand-off code.".into());
+            // Say what it is instead, when that can be told: people point the
+            // camera at the wrong code.
+            return Err(match parse_code(text) {
+                Ok(Parsed::Shard(_)) | Ok(Parsed::MainPart(_)) | Ok(Parsed::Checksum) => {
+                    "That is a code from a printed page. Receive is only for hand-off codes shown \
+                     on the screen of the device that is splitting. To rebuild a secret from \
+                     printed pages, use the Recover tab."
+                        .into()
+                }
+                Err(_) => "This is not a tenon hand-off code. Ask the person who is splitting to \
+                           tap \"Hand off by QR\" next to your document and scan that screen."
+                    .into(),
+            });
         }
-        match fields.next() {
-            Some("S") => {
+        let kind = fields.next();
+        // Break-glass documents carry their notice onto the PDF built here.
+        let notice = match kind {
+            Some("GS") | Some("GM") => Some(BREAK_GLASS_NOTICE),
+            _ => None,
+        };
+        let prefix = if notice.is_some() { "BREAK-GLASS-" } else { "" };
+        match kind {
+            Some("E") => Err(
+                "That is a randomness contribution from another phone. It is used \
+                              in Split, under \"Make a new random secret together\", not here."
+                    .into(),
+            ),
+            Some("V") => Err("That is a page's version code. Scan it in the Check tab.".into()),
+            Some("S") | Some("GS") => {
                 let payload = fields.next().ok_or("The hand-off code is cut short.")?;
                 let codewords: KeyShardCodewords = fields.map(str::to_owned).collect();
                 let shard = EncryptedKeyShard::from_wire_multibase(payload)
@@ -947,11 +1167,16 @@ impl Receiver {
                 })?;
                 Ok(Some(Received {
                     kind: "key_shard",
-                    file_name: format!("key_shard-{}-{}.pdf", opened.document_id(), opened.id()),
-                    pdf: key_shard_pdf(&shard, &codewords, None)?,
+                    file_name: format!(
+                        "{}key_shard-{}-{}.pdf",
+                        prefix,
+                        opened.document_id(),
+                        opened.id()
+                    ),
+                    pdf: key_shard_pdf(&shard, &codewords, notice)?,
                 }))
             }
-            Some("M") => {
+            Some("M") | Some("GM") => {
                 let payload = fields.next().ok_or("The hand-off code is cut short.")?;
                 self.joiner
                     .add_qr_part(payload)
@@ -967,8 +1192,8 @@ impl Receiver {
                     .map_err(|err| format!("The main document is damaged: {}", err))?;
                 Ok(Some(Received {
                     kind: "main_document",
-                    file_name: format!("main_document-{}.pdf", main.id()),
-                    pdf: main_document_pdf(&main, None)?,
+                    file_name: format!("{}main_document-{}.pdf", prefix, main.id()),
+                    pdf: main_document_pdf(&main, notice)?,
                 }))
             }
             _ => Err("This hand-off code is of a kind this version does not know.".into()),

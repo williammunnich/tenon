@@ -26,13 +26,14 @@ The cryptography and the PDF layout are **paperback**, by Aleksa Sarai and its c
 
 | Check | Done? |
 |---|---|
-| Automated tests pass (`./build.sh test`): 103 upstream library tests, 1 upstream tool test, 16 tenon tests | Yes, 2026-12-21 |
+| Automated tests pass (`./build.sh test`): 103 upstream library tests, 1 upstream tool test, 20 tenon tests | Yes, 2026-12-21 |
 | App tried in desktop Chrome: self test, make a secret together (scribbles, typing, other-phone contributions), split with break-glass copies, verification report, hand-off, receive, recover, version check | Yes, 2026-12-21, by Claude. Cameras were replaced by pictures given to the app's "Use a photo" input |
 | QR codes on rendered PDF pages are read by tenon's reader | Partly, 2026-12-21: reliable from about 210 dots per inch; after a fix, 13 of 15 test pictures between 110 and 300 dots per inch were read. Low-resolution pictures can fail |
 | The recovery steps printed on the PDFs recover real backups (`./build.sh check-paper`) | Yes, 2026-12-21: 2-of-3, 3-of-5 sealed, 1-of-1, 5-of-7, every shard combination |
 | The version code printed on the pages scans from rendered A4 and A5 pages | Yes, 2026-12-21 |
 | The hosted app's files equal a local build (SHA-256) | Yes, 2026-12-21 |
-| "Add camera noise" | **No** (needs a camera) |
+| Simulations in Chrome, Firefox and Safari (`./build.sh simulate`): three-device meetings, group sizes, typing mistakes, wrong codes, no camera, poor photos, misclicks, reload | Yes, 2026-12-21: 73 problems of 401 checks before fixes; 1 of 431 after, a mistake in the test itself, corrected and re-run. Desktop browsers with pretend cameras, not phones. See `docs/simulations/README.md` |
+| "Add camera noise" | Only with Chrome's and Firefox's pretend cameras (simulation), not a real one |
 | Works offline on a device with the network really off | **No** (the offline copy registers; airplane mode itself was not tried) |
 | Tried on an iPhone or Android phone, with a real camera | **No** |
 | Line-by-line review by a person | **No** |

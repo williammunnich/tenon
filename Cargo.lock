@@ -1801,6 +1801,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tiny-bip39",
  "wasm-bindgen",
 ]
 

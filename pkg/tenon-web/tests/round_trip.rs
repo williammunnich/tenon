@@ -326,3 +326,169 @@ fn version_check_accepts_own_and_names_other_versions() {
     assert!(!check_version("https://example.com").ok);
     assert!(!check_version("TENON1 V 1.0.0").ok);
 }
+
+/// Opens a new recovery holding one locked shard.
+///
+/// @param payload The shard's QR text.
+/// @return The recovery and the shard's checksum.
+fn recovery_with_locked(payload: &str) -> (Recovery, String) {
+    let mut recovery = Recovery::new();
+    match recovery.add_text(payload).unwrap() {
+        Scanned::Shard { checksum } => (recovery, checksum),
+        other => panic!("expected a shard, got {:?}", other),
+    }
+}
+
+/// Codewords typed the way people type them (capitals, numbered, one per
+/// line, commas) open the shard; real mistakes are refused with a message
+/// that points at the mistake.
+#[test]
+fn codewords_are_forgiving_about_form_and_clear_about_mistakes() {
+    let backup = make_backup(b"typing test", 2, 3, false).unwrap();
+    let shard = &backup.shards[0];
+    let right = shard.codewords.join(" ");
+
+    let numbered: String = shard
+        .codewords
+        .iter()
+        .enumerate()
+        .map(|(i, word)| format!("{}. {},\n", i + 1, word.to_uppercase()))
+        .collect();
+    let (mut recovery, checksum) = recovery_with_locked(&shard.qr_payload);
+    recovery.unlock_shard(&checksum, &numbered).unwrap();
+
+    // One misspelled word ("zz" is in no codeword): the message names its position.
+    let mut typo = shard.codewords.clone();
+    typo[7] = format!("{}zz", typo[7]);
+    let (mut recovery, checksum) = recovery_with_locked(&shard.qr_payload);
+    let error = recovery
+        .unlock_shard(&checksum, &typo.join(" "))
+        .unwrap_err();
+    assert!(error.contains("word 8"), "{}", error);
+    // After a wrong try the right words still work.
+    recovery.unlock_shard(&checksum, &right).unwrap();
+
+    // A word missing.
+    let (mut recovery, checksum) = recovery_with_locked(&shard.qr_payload);
+    let error = recovery
+        .unlock_shard(&checksum, &shard.codewords[..23].join(" "))
+        .unwrap_err();
+    assert!(error.contains("23") && error.contains("24"), "{}", error);
+
+    // Another shard's codewords: valid words, wrong shard.
+    let (mut recovery, checksum) = recovery_with_locked(&shard.qr_payload);
+    let error = recovery
+        .unlock_shard(&checksum, &backup.shards[1].codewords.join(" "))
+        .unwrap_err();
+    assert!(
+        error.contains("not the codewords of this key shard"),
+        "{}",
+        error
+    );
+
+    // Nothing typed.
+    let (mut recovery, checksum) = recovery_with_locked(&shard.qr_payload);
+    let error = recovery.unlock_shard(&checksum, "  ").unwrap_err();
+    assert!(error.contains("24 codewords"), "{}", error);
+}
+
+/// Pasted code text may contain spaces and line breaks; a cut-off text is
+/// refused. Hand-off codes work in recovery too, and the page's version code
+/// is recognised instead of failing as "damaged".
+#[test]
+fn recovery_accepts_spaced_text_and_handoff_codes() {
+    let backup = make_backup(b"paste test", 2, 3, false).unwrap();
+    let payload = &backup.shards[0].qr_payload;
+
+    let mut spaced = String::new();
+    for (i, c) in payload.chars().enumerate() {
+        spaced.push(c);
+        if i % 4 == 3 {
+            spaced.push_str(if i % 40 == 39 { "\n" } else { " " });
+        }
+    }
+    let mut recovery = Recovery::new();
+    assert!(matches!(
+        recovery.add_text(&spaced).unwrap(),
+        Scanned::Shard { .. }
+    ));
+
+    let mut recovery = Recovery::new();
+    assert!(recovery.add_text(&payload[..200]).is_err());
+
+    // A whole recovery done from hand-off codes only.
+    let mut recovery = Recovery::new();
+    for code in handoff_main(&backup) {
+        recovery.add_text(&code).unwrap();
+    }
+    for shard in &backup.shards[..2] {
+        assert!(matches!(
+            recovery.add_text(&handoff_shard(shard)).unwrap(),
+            Scanned::ShardUnlocked { .. }
+        ));
+    }
+    assert_eq!(recovery.recover().unwrap(), b"paste test");
+
+    let mut recovery = Recovery::new();
+    assert_eq!(
+        recovery.add_text(&version_code()).unwrap(),
+        Scanned::Version
+    );
+    let error = recovery.add_text("TENON1 E abc").unwrap_err();
+    assert!(error.contains("randomness"), "{}", error);
+}
+
+/// A shard of a different backup is refused when it is unlocked, with the
+/// reason, and can then be taken out again.
+#[test]
+fn mixed_backups_are_refused_with_a_reason() {
+    let first = make_backup(b"first", 2, 3, false).unwrap();
+    let second = make_backup(b"second", 2, 3, false).unwrap();
+    let mut recovery = Recovery::new();
+    for (backup, expect_ok) in [(&first, true), (&second, false)] {
+        let shard = &backup.shards[0];
+        let checksum = match recovery.add_text(&shard.qr_payload).unwrap() {
+            Scanned::Shard { checksum } => checksum,
+            other => panic!("expected a shard, got {:?}", other),
+        };
+        let result = recovery.unlock_shard(&checksum, &shard.codewords.join(" "));
+        assert_eq!(result.is_ok(), expect_ok);
+        if let Err(error) = result {
+            assert!(error.contains("different backup"), "{}", error);
+            recovery.drop_locked(&checksum);
+        }
+    }
+    let status = recovery.status();
+    assert_eq!(
+        (status.locked_shards.len(), status.unlocked_shards.len()),
+        (0, 1)
+    );
+}
+
+/// A break-glass document handed off by QR code keeps its break-glass name
+/// on the receiving device, and a printed-page code shown to Receive is
+/// explained.
+#[test]
+fn break_glass_handoff_stays_marked() {
+    let glass = make_break_glass(b"emergency").unwrap();
+    let mut receiver = Receiver::new();
+    let shard = receiver
+        .add_text(&handoff_shard(&glass.shards[0]))
+        .unwrap()
+        .unwrap();
+    assert!(shard.file_name.starts_with("BREAK-GLASS-key_shard-"));
+    let mut main = None;
+    for code in handoff_main(&glass) {
+        main = receiver.add_text(&code).unwrap();
+    }
+    assert!(main
+        .unwrap()
+        .file_name
+        .starts_with("BREAK-GLASS-main_document-"));
+
+    let error = Receiver::new()
+        .add_text(&glass.shards[0].qr_payload)
+        .err()
+        .unwrap();
+    assert!(error.contains("Recover tab"), "{}", error);
+}

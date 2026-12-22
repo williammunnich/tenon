@@ -26,6 +26,9 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 "paperback-core" = { path = "../paperback-core" }
 multibase = "^0.9"
+# The BIP-39 word list (the 2048 codewords). Already used inside
+# paperback-core; here it lets the app say which typed codeword is wrong.
+tiny-bip39 = "^2"
 # The PDF library paperback-core draws with (same version). Used directly only
 # to add the recovery-instructions page to each PDF.
 printpdf = "^0.6"

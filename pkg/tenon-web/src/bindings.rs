@@ -329,13 +329,21 @@ impl RecoverySession {
     ///
     /// @param text The text of the code.
     /// @return JSON like `{"kind":"main_part","remaining":1}`. Kinds:
-    ///   main_part, main_complete, shard (with checksum), checksum, duplicate.
+    ///   main_part, main_complete, shard (with checksum), shard_unlocked (with id,
+    ///   from a hand-off code), checksum, version, duplicate.
     /// @throws JsError If the code is foreign, damaged or from another backup.
     pub fn add_text(&mut self, text: &str) -> Result<String, JsError> {
         self.inner
             .add_text(text)
             .map(|scanned| json(&scanned))
             .map_err(js_error)
+    }
+
+    /// Takes a scanned, still locked shard out again.
+    ///
+    /// @param checksum Which shard (from `add_text` or `status`).
+    pub fn drop_locked(&mut self, checksum: &str) {
+        self.inner.drop_locked(checksum)
     }
 
     /// Decrypts a scanned shard with its codewords.
