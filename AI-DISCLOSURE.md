@@ -38,7 +38,7 @@ The cryptography and the PDF layout are **paperback**, by Aleksa Sarai and its c
 | Line-by-line review by a person | **No** |
 | Independent security audit | **No** |
 
-Until a person has reviewed the code, treat it as unreviewed. An AI can write code that looks right and is wrong. The parts most worth a human review are short: `pkg/tenon-web/src/session.rs` (about 1,500 lines with comments) and `web/app.js`.
+Until a person has reviewed the code, treat it as unreviewed. An AI can write code that looks right and is wrong. The parts most worth a human review are short: `pkg/tenon-web/src/session.rs` (about 1,400 lines with comments) and `web/app.js`.
 
 ## If you contribute
 
