@@ -10,6 +10,24 @@
 
 tenon is a small web app that turns one secret (a master password, a recovery key) into printed pages with QR codes, so that **several people must come together to use it**: for example any 2 of 3. One person alone learns nothing. It runs entirely in the browser of a phone or laptop, works offline, sends nothing anywhere and stores nothing. The pages explain in small print how to recover the secret without tenon.
 
+## Screenshots
+
+The app (taken from the live site in desktop Chrome on 2026-12-21, with the public example secret):
+
+| Split | Hand out |
+|---|---|
+| <img src="docs/screenshots/1-split.jpg" width="400" alt="Split tab: the secret and how many shards"> | <img src="docs/screenshots/2-hand-out.jpg" width="400" alt="The main document, three key shards and a break-glass copy, each with Save, Share and Hand off buttons"> |
+
+| Recover | How it works |
+|---|---|
+| <img src="docs/screenshots/3-recover.jpg" width="400" alt="Recover tab: scan the pages"> | <img src="docs/screenshots/4-how.jpg" width="400" alt="How tab: the maths explained with a small example"> |
+
+The paper it makes (from the worked example in [examples/2-of-3](examples/2-of-3/README.md), where every page is shown):
+
+| Main document | Key shard | Recovery steps on the last pages |
+|---|---|---|
+| <img src="examples/2-of-3/pages/main_document-1.png" width="260" alt="Main document page"> | <img src="examples/2-of-3/pages/key_shard_1-1.png" width="260" alt="Key shard page"> | <img src="examples/2-of-3/pages/main_document-2.png" width="260" alt="Recovery steps page"> |
+
 ## Intended use
 
 A small company, co-op or family has a secret that must not depend on one person and must not be lost: the root password of the password vault, the recovery codes of the domain or cloud account, a disk encryption key.
