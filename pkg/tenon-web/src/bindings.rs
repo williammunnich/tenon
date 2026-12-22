@@ -102,6 +102,33 @@ pub fn generate_secret(scribbles: &[u8]) -> Result<String, JsError> {
     session::generate_secret(scribbles).map_err(js_error)
 }
 
+/// Says whether this copy of tenon is the right version for a scanned code.
+/// See `session::check_version`.
+///
+/// @param text The text of the scanned QR code.
+/// @return JSON: {ok, message}.
+#[wasm_bindgen]
+pub fn check_version(text: &str) -> String {
+    let verdict = session::check_version(text);
+    json(&CheckLine {
+        name: "version",
+        ok: verdict.ok,
+        detail: &verdict.message,
+    })
+}
+
+/// Returns the names of this build: tenon version and paper format.
+///
+/// @return Text such as "tenon 0.1.0, paper format paperback-v0".
+#[wasm_bindgen]
+pub fn version_line() -> String {
+    format!(
+        "tenon {}, paper format {}",
+        env!("CARGO_PKG_VERSION"),
+        session::FORMAT_NAME
+    )
+}
+
 /// Returns the recovery steps exactly as they are printed on every PDF, so
 /// the page can show the same text (one source, no second copy to keep in step).
 ///

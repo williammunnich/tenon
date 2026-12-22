@@ -11,9 +11,9 @@
 //! @date Last edited 2026-12-21
 
 use tenon_web::session::{
-    generate_secret, handoff_main, handoff_shard, make_backup, make_break_glass, qr_luma, qr_svg,
-    scan_luma, self_test, verify_backup, MadeBackup, Receiver, Recovery, Scanned,
-    BREAK_GLASS_NOTICE, MAX_SECRET_BYTES, RECOVERY_SHEET, SHEET_MAX_COLUMNS,
+    check_version, generate_secret, handoff_main, handoff_shard, make_backup, make_break_glass,
+    qr_luma, qr_svg, scan_luma, self_test, verify_backup, version_code, MadeBackup, Receiver,
+    Recovery, Scanned, BREAK_GLASS_NOTICE, MAX_SECRET_BYTES, RECOVERY_SHEET, SHEET_MAX_COLUMNS,
 };
 
 /// Feeds the main document and the chosen shards into a new recovery.
@@ -301,4 +301,28 @@ fn verify_backup_passes_good_and_catches_bad() {
     assert!(checks
         .iter()
         .any(|check| check.detail.contains("neighbouring")));
+}
+
+/// The version check says yes to this version's codes and no, with the
+/// version to use, to a page from another format.
+#[test]
+fn version_check_accepts_own_and_names_other_versions() {
+    let own = check_version(&version_code());
+    assert!(own.ok && own.message.contains("correct version"));
+
+    let other = check_version("TENON1 V 9.9.9 paperback-v7");
+    assert!(!other.ok);
+    assert!(other.message.contains("incorrect version"));
+    assert!(other.message.contains("tenon 9.9.9") && other.message.contains("tag v9.9.9"));
+
+    // Same format from a different tenon release still fits.
+    assert!(check_version("TENON1 V 0.0.1 paperback-v0").ok);
+
+    let backup = make_backup(b"x", 2, 3, false).unwrap();
+    assert!(check_version(&backup.main_qr_payloads[0]).ok);
+    assert!(check_version(&backup.shards[0].qr_payload).ok);
+    assert!(check_version(&handoff_shard(&backup.shards[0])).ok);
+
+    assert!(!check_version("https://example.com").ok);
+    assert!(!check_version("TENON1 V 1.0.0").ok);
 }

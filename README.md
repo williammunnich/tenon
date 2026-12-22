@@ -32,6 +32,8 @@ tenon is a small web app that turns one secret (a master password, a recovery ke
 
 This is one real run from beginning to end. Every screen below is the app itself, and every PDF it produced is in [docs/walkthrough/pdfs](docs/walkthrough/pdfs). The secret is a throwaway made for this page; it protects nothing.
 
+(These PDFs were made a few hours before the version code was added to the top of the recovery steps; the pages in [examples/2-of-3](examples/2-of-3/README.md) show it.)
+
 How these pictures were made, honestly: one laptop (desktop Chrome, a local copy of the app, 2026-12-21) played every role. Where a phone would point its camera at another screen or at paper, the app was given a picture of that QR code or page through its "Use a photo" button. The app was shown as offline by telling the page it had no network; the laptop itself stayed connected. The run has **not yet been repeated on real phones**.
 
 ### 1. Go offline and check this copy
@@ -127,7 +129,7 @@ tenon is a fork of [paperback](https://github.com/cyphar/paperback) by Aleksa Sa
 | **Receive** | A shard holder points their own phone at the splitting phone's screen and scans a "hand-off" QR code. Their phone builds the PDF itself. No network, Bluetooth or file transfer is involved. |
 | **Recover** | Scan the QR codes on the main document and on enough key shards, type each shard's codewords, and the secret is shown. |
 | **How** | Explains the idea and the maths in plain words, and shows the complete "recreate it from scratch" steps (the same text that is printed on every PDF). Works offline like the rest. |
-| **Check** | Runs the whole process with a throwaway secret, so you can see that this copy works on this device. |
+| **Check** | Runs the whole process with a throwaway secret, so you can see that this copy works on this device. Also answers "is this the right version for my page?": scan a page and it says correct or incorrect version, and which version to use. |
 
 Example: 3 founders each hold a shard, 2 are needed. Any two of them, with the main document, can recover the secret. One alone learns nothing.
 
@@ -174,7 +176,11 @@ Documents are in paperback's format ("v0"): PDFs made here can be recovered with
 - **The person splitting.** Whoever runs "Split" sees the secret.
 - **Cameras.** A photo of a key shard page is that shard. A hand-off code on screen is a whole shard too.
 - **Removing a holder.** Old shards keep working. To take someone out, change the secret itself and split the new one.
-- **A changing format.** paperback's v0 format may change upstream. Keep a copy of this exact version (the `dist/` folder and its `SHA256SUMS`) with your shards.
+- **A changing format.** In plain words: the way tenon writes a secret onto paper may change in a later version, and a later version might then not read pages made today. Two things protect you:
+  1. **Every page says which version made it.** The recovery steps on each PDF start with "MADE WITH tenon 0.1.0 (paper format: paperback-v0)" and a small QR code. In any copy of the app, open **Check**, find "Is this the right version for my page?" and scan that code. It answers with a green "You are in the correct version", or a red "You are in the incorrect version" that names the version to use and where to get it (this repository, tag `v<version>`).
+  2. **Keep the version you used.** When you make shards, save that version of tenon (download this repository at its tag, or keep the `dist/` folder with its `SHA256SUMS`) next to the paper.
+
+  And if no version of the app can be found at all, the recovery steps printed on the pages are enough to rebuild the secret by hand or with a small program.
 
 ## How the pieces fit
 

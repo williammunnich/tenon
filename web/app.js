@@ -24,9 +24,11 @@ import init, {
   RecoverySession,
   generate_secret,
   limits,
+  check_version,
   qr_svg,
   recovery_sheet,
   scan_rgba,
+  version_line,
   self_test,
   version,
 } from "./pkg/tenon_web.js";
@@ -426,6 +428,20 @@ function clearScribbles() {
   pad.getContext("2d").clearRect(0, 0, pad.width, pad.height);
   $("scribble-count").textContent = "0 points collected.";
   renderEntropy();
+}
+
+/**
+ * Called for every code the version scanner (Check tab) sees. Shows whether
+ * this copy of tenon is the right version for the page the code came from,
+ * and if not, which version to use.
+ * @param {string} text - The text of the scanned QR code.
+ * @returns {void}
+ */
+function onVersionText(text) {
+  const verdict = JSON.parse(check_version(text));
+  $("version-result").hidden = false;
+  $("version-result").className = "verdict " + (verdict.ok ? "ok" : "bad");
+  $("version-headline").textContent = (verdict.ok ? "\u2713 " : "\u2717 ") + verdict.detail;
 }
 
 /* --- The randomness pool: scribbles, typing, camera noise, other phones --- */
@@ -983,6 +999,8 @@ async function main() {
     saveFile(new TextEncoder().encode(sheet), "tenon-recovery-steps.txt", "text/plain"));
 
   // Check
+  $("version-line").textContent = version_line();
+  scanners.push(createScanner($("version-scanner"), onVersionText));
   $("selftest-button").addEventListener("click", () => {
     $("selftest-result").textContent = "Running...";
     // A short delay lets the browser paint "Running..." before the work starts.

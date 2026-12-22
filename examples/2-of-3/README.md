@@ -16,12 +16,12 @@ Keys are random, so running `./build.sh example` again replaces everything here 
 
 | File | What it is | Who holds it |
 |---|---|---|
-| `main_document.pdf` | The secret, encrypted. Backup name `ho8jnupe`. | Anyone; copies are harmless |
-| `key_shard_1.pdf` | Key shard `h1auccjo` | Person 1 |
-| `key_shard_2.pdf` | Key shard `hmrhrxta` | Person 2 |
-| `key_shard_3.pdf` | Key shard `hfeoabeo` | Person 3 |
-| `break_glass_main_document.pdf` | A second, separate encryption of the same secret. Backup name `gus33rhc`. | The break-glass holder |
-| `break_glass_key_shard.pdf` | The one key shard of the break-glass set, `hungdsua` | The break-glass holder (codewords can go to someone else) |
+| `main_document.pdf` | The secret, encrypted. Backup name `4f5pignh`. | Anyone; copies are harmless |
+| `key_shard_1.pdf` | Key shard `hnbf81ua` | Person 1 |
+| `key_shard_2.pdf` | Key shard `hmxu6ofa` | Person 2 |
+| `key_shard_3.pdf` | Key shard `hn3jwzwo` | Person 3 |
+| `break_glass_main_document.pdf` | A second, separate encryption of the same secret. Backup name `6nhxmh8w`. | The break-glass holder |
+| `break_glass_key_shard.pdf` | The one key shard of the break-glass set, `ho7c995a` | The break-glass holder (codewords can go to someone else) |
 | `values.json` | Everything printed on the pages as text: QR code contents and codewords | Nobody; it is here so programs can check the example |
 | `pages/` | A picture of every page of every PDF | |
 
@@ -53,23 +53,23 @@ Keys are random, so running `./build.sh example` again replaces everything here 
 
 All numbers from here on are hexadecimal unless they are QR code text. Full values are in `values.json`.
 
-- Main document, QR code 1 of 1: `9373144500262879998510762204 ... (431 digits in all) ... 2591928288130693370631770885`
-- Key shard 1, QR code: `9763133207623577357064460543 ... (691 digits in all) ... 2062963744347240350428432338`
-  - Codewords: `endorse rough renew congress celery capable rude table enact text section plug grunt media step sample tourist stage bubble opinion strategy matrix enemy mistake`
-- Key shard 2, QR code: `9195362101151635802850359435 ... (694 digits in all) ... 7317733173455085628687920829`
-  - Codewords: `shaft junior duck vocal window virtual general eyebrow spell aware metal scatter oppose glance eternal melody scatter roof found hello east spring woman guide`
-- Key shard 3, QR code: `9500126978948187657317021357 ... (696 digits in all) ... 4378468205291677584798362339`
-  - Codewords: `decorate similar fish robust spend credit before drill stool post tumble expire sad barrel sheriff slim wild abstract stuff cheese fluid maid vapor diagram`
+- Main document, QR code 1 of 1: `9373144500262879998510762204 ... (431 digits in all) ... 1157464347828307015591706383`
+- Key shard 1, QR code: `9195362101151635804749650099 ... (694 digits in all) ... 1331913078853605961158954548`
+  - Codewords: `this better round farm brisk poet echo they police stamp appear vacant friend alien swallow loyal clever veteran upon access true brother announce project`
+- Key shard 2, QR code: `9195362101151635805108475925 ... (694 digits in all) ... 2034174886640855638299420084`
+  - Codewords: `sorry often wear spirit anger utility father soul organ stuff child civil clip grab rather embrace add congress weekend plate finish observe health staff`
+- Key shard 3, QR code: `9116444886417171836707820614 ... (687 digits in all) ... 1038797364354242701903500092`
+  - Codewords: `oblige thrive flip basket run guilt any mobile final property talent ritual census wolf leaf price present hello taxi news gold plunge regret stairs`
 
 ## Encryption: how these pages were made
 
 1. **A random document key.** The app drew 32 random bytes, `KEY_D`:
-   `53674f2e5e6a4573722477ac5042e18be0fe23a4c3bc30ca4d73e671ca6c28fe`
+   `0f4c4709313fca69e7c17afd496ef91d7a1dc1067bf5ae9a92554fd16b464314`
 2. **A signing key pair.** It also drew an Ed25519 key pair. The public half, `PUB`, is on every page:
-   `7ab16fe58c529161ab83b22c857f11fa20e08b7b10c464bd6c785e4d96f48833`
-3. **Encrypt the secret.** ChaCha20-Poly1305 with `KEY_D` and the random nonce `50749daec0869596de0eb388` turned the
+   `f4aad9e291da0954f9ee1eb44722d5c5ce513255b210e341bfcee5512510ede6`
+3. **Encrypt the secret.** ChaCha20-Poly1305 with `KEY_D` and the random nonce `16e9f21c7c1a12c27e7cc262` turned the
    28-byte secret into 44 bytes (the last 16 are the tag that detects a wrong key or a changed page):
-   `1e45720d602173321cfa08e79df82408aa9ada85bf42aee06cae355bc909baca61beea748ffb93758d4af6a7`
+   `11ac9dba7a6b7a38310b186b2f913302fa04e4f19574de637930bab9b09f8c5440bda7873231dd861dac1a90`
    That, with `PUB` and a signature, is the main document.
 4. **Split the key.** `KEY_D` (with a 7-byte label in front and the signing key behind it, 79 bytes in all)
    was cut into 20 numbers of 4 bytes each. For **each** number the app drew a random straight line
@@ -80,13 +80,13 @@ All numbers from here on are hexadecimal unless they are QR code text. Full valu
    | | Value |
    |---|---|
    | `A0`, the secret part (bytes `85a680d1` read last byte first) | `d180a685` |
-   | `A1`, the random slope | `2a4de95c` |
+   | `A1`, the random slope | `09066d83` |
 
    | Shard | Position `X` | Height `Y[0]` = `A0 + A1 * X` |
    |---|---|---|
-   | 1 | `26c62696` | `f5c4213d` |
-   | 2 | `c7473859` | `3ea9a6fc` |
-   | 3 | `a280212a` | `565f293b` |
+   | 1 | `4f794a10` | `af723dec` |
+   | 2 | `17e8e75b` | `7d37b2f0` |
+   | 3 | `d24b5316` | `99a8b3fe` |
 
    One row alone fits a line through every possible `A0`, so one shard says nothing about the key.
 5. **Encrypt each shard.** Each shard got its own random 32-byte key, printed as its 24 codewords,
@@ -103,9 +103,9 @@ Turn the QR text (a decimal number after the leading `9`) into bytes, drop the 5
 | Field | Value |
 |---|---|
 | `N`, shards needed | `2` |
-| `NONCE_D` | `50749daec0869596de0eb388` |
-| `CIPHER_D` | `1e45720d602173321cfa08e79df82408aa9ada85bf42aee06cae355bc909baca61beea748ffb93758d4af6a7` |
-| `PUB` | `7ab16fe58c529161ab83b22c857f11fa20e08b7b10c464bd6c785e4d96f48833` |
+| `NONCE_D` | `16e9f21c7c1a12c27e7cc262` |
+| `CIPHER_D` | `11ac9dba7a6b7a38310b186b2f913302fa04e4f19574de637930bab9b09f8c5440bda7873231dd861dac1a90` |
+| `PUB` | `f4aad9e291da0954f9ee1eb44722d5c5ce513255b210e341bfcee5512510ede6` |
 
 ### Step 2: open key shards 1 and 3 with their codewords
 
@@ -115,8 +115,8 @@ The 24 words are 24 numbers of 11 bits: 256 bits of key and 8 check bits.
 
 | Field | Value |
 |---|---|
-| `X` | `26c62696` |
-| `Y` (20 numbers) | `f5c4213d 3c9d8a27 08466f4f 3de10773 c3f70946 1a40ce0c 27148220 947314ab d9fcf5b8 a46b18cd de6747b7 ced18de6 0bf21c1c 58a73957 b9075d74 5cd3f983 e3bdd404 ed027193 56f7c3d1 34a27e36` |
+| `X` | `4f794a10` |
+| `Y` (20 numbers) | `af723dec cfeac575 4f2eede5 cfe364ed 1241f922 91d10e20 2f6424a2 5e2a945f 0d5d4685 1157eab4 443bb3ab 9caeb445 aa741709 dc275ae8 2651ca73 59091cbb 767efd13 5195d304 310adae1 d25b392f` |
 | shards needed | `2` |
 | `L`, length of the shared data | `79` bytes |
 
@@ -124,8 +124,8 @@ The 24 words are 24 numbers of 11 bits: 256 bits of key and 8 check bits.
 
 | Field | Value |
 |---|---|
-| `X` | `a280212a` |
-| `Y` (20 numbers) | `565f293b 72c1e4a7 a29db581 30851ca1 70246dc4 294a0318 a4421a35 5f8dff6e e1164ab0 f59f7d28 29479c84 c0bdcbb8 20a06be3 336d97ba bd2c2bd0 2d3c5dfe c6bd8515 2c0be05c c9747c28 a264d49f` |
+| `X` | `d24b5316` |
+| `Y` (20 numbers) | `99a8b3fe 79d05eb8 1b5f26d1 05f7a644 0443cedf b7121dab c4b87ea3 e948cbb6 0e9f46e3 9d9c73af 061f5fad ffdf0ab0 b791736a b5958922 ce0585ae 371b2c89 15f8d4da 50351647 7248b7d6 e797da6b` |
 | shards needed | `2` |
 | `L`, length of the shared data | `79` bytes |
 
@@ -133,18 +133,18 @@ The 24 words are 24 numbers of 11 bits: 256 bits of key and 8 check bits.
 
 With two shards, each shard's weight is the other shard's `X` divided by the sum of both `X`:
 
-- `W1 = X3 / (X1 + X3)` = `c4730240`
-- `W3 = X1 / (X1 + X3)` = `c4730241`
+- `W1 = X3 / (X1 + X3)` = `0cb4b31e`
+- `W3 = X1 / (X1 + X3)` = `0cb4b31f`
 
 Then each number of the key data is `Y1 * W1 + Y3 * W3`. The first one:
 
-- `f5c4213d * c4730240` = `0196e1b5`
-- `565f293b * c4730241` = `d0164730`
+- `af723dec * 0cb4b31e` = `841c406c`
+- `99a8b3fe * 0cb4b31f` = `559ce6e9`
 - XOR of the two = `d180a685`, written last byte first: `85a680d1`
 
 Doing that for all 20 numbers, cutting to 79 bytes and dropping the 7-byte label gives
 
-`KEY_D` = `53674f2e5e6a4573722477ac5042e18be0fe23a4c3bc30ca4d73e671ca6c28fe`
+`KEY_D` = `0f4c4709313fca69e7c17afd496ef91d7a1dc1067bf5ae9a92554fd16b464314`
 
 the same key the app drew in "Encryption", step 1. Shards 1 and 2, and shards 2 and 3, give the same key (checked by the script).
 
@@ -162,9 +162,9 @@ fourth shard of the set above. They get a **separate backup of the same secret t
 
 | | Normal set | Break-glass set |
 |---|---|---|
-| Backup name | `ho8jnupe` | `gus33rhc` |
+| Backup name | `4f5pignh` | `6nhxmh8w` |
 | Shards needed | 2 | 1 |
-| `PUB` | `7ab16fe58c529161...` | `b2a0186138e84acc...` |
+| `PUB` | `f4aad9e291da0954...` | `92662deeb84f3b3d...` |
 
 With 1 shard needed, the "line" is flat: the shard's `Y` numbers *are* the key data, and Step 3 has nothing to combine.
 The script recovered `correct horse battery staple` from the break-glass pages alone.

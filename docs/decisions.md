@@ -2,6 +2,13 @@
 
 Bigger choices, with the date, the reason, and what was rejected. Newest first.
 
+## 2026-12-21 · Every page carries its version, and the app can check it
+
+- **Decided:** the recovery sheet of every PDF starts with "MADE WITH tenon X (paper format: F)" and a QR code holding `TENON1 V X F`. The Check tab has a scanner that answers "You are in the correct version" or "You are in the incorrect version ... use tenon X, tag vX". Releases are tagged `vX` in git so that the named version can be fetched.
+- **Why:** William asked for an easy-to-understand check for the "format may change" warning, with a separate scan area.
+- **Rule:** a page fits if its format name equals this build's (`FORMAT_NAME`), whatever the tenon version. Any other tenon or paperback code that this build can take apart also counts as "correct", with a hint to scan the version code for the exact answer.
+- **To remember:** when the paper format really changes, change `FORMAT_NAME` and the crate version together, and tag the last commit of the old format.
+
 ## 2026-12-21 · One randomness pool with several sources; no Bluetooth
 
 - **Decided:** the "make a secret together" box mixes scribbles, typed text, camera noise and contributions from other phones (scanned as QR codes) into one hash with the device's own random numbers. Any mix, any order.

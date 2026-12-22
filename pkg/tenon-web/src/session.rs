@@ -310,9 +310,16 @@ fn append_recovery_sheet(
     const LARGEST_POINTS: f32 = 8.0; // no need to print bigger than this
     const SMALLEST_ONE_PAGE_POINTS: f32 = 5.5; // below this, use more pages instead
 
+    // The version block at the top of the first sheet page: a small QR code
+    // (see `version_code`) with three lines of text beside it.
+    const VERSION_QR_MM: f32 = 20.0; // side of the version QR code, border included
+    const VERSION_BLOCK_MM: f32 = 23.0; // height kept free for the block
+    const VERSION_TEXT_POINTS: f32 = 7.0;
+
     let (paper_width, paper_height) = paper_mm;
     let usable_width = (paper_width - 2.0 * MARGIN_MM) / MM_PER_POINT;
     let usable_height = (paper_height - 2.0 * MARGIN_MM) / MM_PER_POINT;
+    let block_points = VERSION_BLOCK_MM / MM_PER_POINT;
     // The notice, when there is one, goes first, then a blank line, then the sheet.
     let mut lines: Vec<&str> = Vec::new();
     if let Some(notice) = notice {
@@ -324,7 +331,7 @@ fn append_recovery_sheet(
     // Largest type that still fits the longest allowed line across the page.
     let by_width = (usable_width / (COURIER_WIDTH * SHEET_MAX_COLUMNS as f32)).min(LARGEST_POINTS);
     // Type size at which every line fits on a single page.
-    let one_page = usable_height / (lines.len() as f32 * LINE_SPACING);
+    let one_page = (usable_height - block_points) / (lines.len() as f32 * LINE_SPACING);
     let points = if one_page >= SMALLEST_ONE_PAGE_POINTS {
         one_page.min(by_width)
     } else {
@@ -332,6 +339,9 @@ fn append_recovery_sheet(
     };
     let line_height = points * LINE_SPACING;
     let lines_per_page = ((usable_height / line_height).floor() as usize).max(1);
+    // The first page has less room because of the version block.
+    let lines_on_first_page =
+        (((usable_height - block_points) / line_height).floor() as usize).max(1);
 
     // Courier is one of the fonts every PDF reader has built in, so nothing
     // needs to be embedded and the file stays small.
@@ -339,17 +349,203 @@ fn append_recovery_sheet(
         .add_builtin_font(BuiltinFont::Courier)
         .map_err(|err| format!("Could not add the recovery sheet font: {}", err))?;
 
-    for page_lines in lines.chunks(lines_per_page) {
+    let first_count = lines_on_first_page.min(lines.len());
+    let (first_lines, later_lines) = lines.split_at(first_count);
+    let mut pages: Vec<&[&str]> = vec![first_lines];
+    pages.extend(later_lines.chunks(lines_per_page));
+
+    for (page_number, page_lines) in pages.iter().enumerate() {
         let (page, layer) =
             document.add_page(Mm(paper_width), Mm(paper_height), "Recovery instructions");
         let layer = document.get_page(page).get_layer(layer);
+        let mut top = paper_height - MARGIN_MM;
+        if page_number == 0 {
+            draw_version_block(
+                &layer,
+                &font,
+                MARGIN_MM,
+                top,
+                VERSION_QR_MM,
+                VERSION_TEXT_POINTS,
+            )?;
+            top -= VERSION_BLOCK_MM;
+        }
         for (row, line) in page_lines.iter().enumerate() {
             // PDF measures from the bottom of the page, so count down from the top.
-            let y = paper_height - MARGIN_MM - (row as f32 + 1.0) * line_height * MM_PER_POINT;
+            let y = top - (row as f32 + 1.0) * line_height * MM_PER_POINT;
             layer.use_text(*line, points, Mm(MARGIN_MM), Mm(y), &font);
         }
     }
     Ok(())
+}
+
+/// The name of the paper format this version of tenon writes and reads.
+/// It is paperback's experimental "v0" format. If upstream changes the format,
+/// a later tenon may not read today's pages; that is why every page records
+/// the version that made it (see `version_code`).
+pub const FORMAT_NAME: &str = "paperback-v0";
+
+/// Where to get a given version of tenon. Printed on every page.
+pub const SOURCE_URL: &str = "github.com/williammunnich/tenon";
+
+/// The text of the version QR code printed on every recovery sheet:
+/// `TENON1 V <tenon version> <format name>`, for example
+/// `TENON1 V 0.1.0 paperback-v0`. Scanning it in the Check tab of any copy of
+/// tenon tells the user whether that copy can read the page.
+///
+/// @return The version code of this build.
+pub fn version_code() -> String {
+    format!(
+        "{} V {} {}",
+        HANDOFF_PREFIX,
+        env!("CARGO_PKG_VERSION"),
+        FORMAT_NAME
+    )
+}
+
+/// Draws the version block at the top of a recovery sheet: the version QR
+/// code on the left and, beside it, which version made the page and where to
+/// get it.
+///
+/// @param layer The PDF layer to draw on.
+/// @param font The font for the text.
+/// @param left_mm Left edge of the block, in millimetres.
+/// @param top_mm Top edge of the block, in millimetres from the bottom of the page.
+/// @param size_mm Side of the QR code, white border included.
+/// @param text_points Type size of the text.
+/// @throws String If the QR code cannot be made.
+fn draw_version_block(
+    layer: &printpdf::PdfLayerReference,
+    font: &printpdf::IndirectFontRef,
+    left_mm: f32,
+    top_mm: f32,
+    size_mm: f32,
+    text_points: f32,
+) -> Result<(), String> {
+    use printpdf::{Color, Mm, Point, Polygon, PolygonMode, Rgb, WindingOrder};
+
+    const QUIET_MODULES: f32 = 2.0; // white border, in QR squares
+    let (width, dark) = qr_modules(&version_code())?;
+    let module = size_mm / (width as f32 + 2.0 * QUIET_MODULES);
+    layer.set_fill_color(Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None)));
+    for (index, is_dark) in dark.iter().enumerate() {
+        if !is_dark {
+            continue;
+        }
+        let x = left_mm + (QUIET_MODULES + (index % width) as f32) * module;
+        let y = top_mm - (QUIET_MODULES + (index / width) as f32) * module;
+        layer.add_polygon(Polygon {
+            rings: vec![vec![
+                (Point::new(Mm(x), Mm(y)), false),
+                (Point::new(Mm(x + module), Mm(y)), false),
+                (Point::new(Mm(x + module), Mm(y - module)), false),
+                (Point::new(Mm(x), Mm(y - module)), false),
+            ]],
+            mode: PolygonMode::Fill,
+            winding_order: WindingOrder::NonZero,
+        });
+    }
+
+    let text_left = left_mm + size_mm + 3.0;
+    // Each line is at most 70 characters, which fits beside the code on A5 paper.
+    let lines = [
+        format!(
+            "MADE WITH tenon {} (paper format: {})",
+            env!("CARGO_PKG_VERSION"),
+            FORMAT_NAME
+        ),
+        "Does your copy of tenon read this page? Open its Check tab and scan".to_string(),
+        "this code: it answers \"correct version\" or \"incorrect version\".".to_string(),
+        format!(
+            "This version: {} (tag v{})",
+            SOURCE_URL,
+            env!("CARGO_PKG_VERSION")
+        ),
+    ];
+    for (row, line) in lines.iter().enumerate() {
+        let y = top_mm - 5.0 - row as f32 * 4.2;
+        layer.use_text(line.as_str(), text_points, Mm(text_left), Mm(y), font);
+    }
+    Ok(())
+}
+
+/// The answer to "can this copy of tenon read that page?".
+pub struct VersionVerdict {
+    /// True if this copy reads the page's format.
+    pub ok: bool,
+    /// One or two sentences for the screen.
+    pub message: String,
+}
+
+/// Decides whether this copy of tenon is the right version for a scanned code.
+///
+/// It accepts the version code from a recovery sheet (the certain answer), and
+/// also any other tenon or paperback code (then the answer is "this copy can
+/// read this code" or "it cannot").
+///
+/// @param text The text of the scanned QR code.
+/// @return The verdict, with a message naming the version to use if it is not this one.
+pub fn check_version(text: &str) -> VersionVerdict {
+    let mine = env!("CARGO_PKG_VERSION");
+    let text = text.trim();
+    let version_prefix = format!("{} V ", HANDOFF_PREFIX);
+
+    if let Some(rest) = text.strip_prefix(&version_prefix) {
+        let mut fields = rest.split_whitespace();
+        let (Some(theirs), Some(format_name)) = (fields.next(), fields.next()) else {
+            return VersionVerdict {
+                ok: false,
+                message: "That version code is incomplete. Scan it again.".into(),
+            };
+        };
+        return if format_name == FORMAT_NAME {
+            VersionVerdict {
+                ok: true,
+                message: format!(
+                    "You are in the correct version. The page was made with tenon {} in the format \
+                     {}; this is tenon {}, which reads that format.",
+                    theirs, format_name, mine
+                ),
+            }
+        } else {
+            VersionVerdict {
+                ok: false,
+                message: format!(
+                    "You are in the incorrect version. The page was made with tenon {} in the \
+                     format {}; this is tenon {}, which reads {}. Use tenon {}: see {}, tag v{}.",
+                    theirs, format_name, mine, FORMAT_NAME, theirs, SOURCE_URL, theirs
+                ),
+            }
+        };
+    }
+
+    // Not a version code. A hand-off code from this version, or a document
+    // code this copy can take apart, also proves the copy fits.
+    let readable = if let Some(rest) = text.strip_prefix(HANDOFF_PREFIX) {
+        matches!(rest.trim_start().chars().next(), Some('S' | 'M' | 'E'))
+    } else {
+        parse_code(text).is_ok()
+    };
+    if readable {
+        VersionVerdict {
+            ok: true,
+            message: format!(
+                "You are in the correct version: this copy (tenon {}, format {}) can read that code. \
+                 For the page's exact version, scan the small code at the top of its recovery steps.",
+                mine, FORMAT_NAME
+            ),
+        }
+    } else {
+        VersionVerdict {
+            ok: false,
+            message: format!(
+                "This copy (tenon {}, format {}) cannot read that code. It may come from another \
+                 version, or it is not a tenon code. Look for \"MADE WITH tenon ...\" at the top of \
+                 the page's recovery steps and use that version from {}.",
+                mine, FORMAT_NAME, SOURCE_URL
+            ),
+        }
+    }
 }
 
 /// What one scanned or pasted piece of text turned out to be.
