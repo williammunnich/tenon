@@ -26,6 +26,9 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 "paperback-core" = { path = "../paperback-core" }
 multibase = "^0.9"
+# The PDF library paperback-core draws with (same version). Used directly only
+# to add the recovery-instructions page to each PDF.
+printpdf = "^0.6"
 # Reads QR codes out of a greyscale picture. Pure Rust, no image-file support
 # needed (the browser hands us raw pixels), so default features are off.
 rqrr = { version = "^0.11", default-features = false }

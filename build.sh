@@ -6,6 +6,7 @@
 # @usage  ./build.sh test    run all Rust tests
 #         ./build.sh build   build the web app into dist/
 #         ./build.sh serve   build, then serve dist/ at http://localhost:8377
+#         ./build.sh check-paper   prove the recovery steps printed on the PDFs work
 #         ./build.sh clean   delete dist/ and target/
 # @env    PORT   port for "serve" (default 8377)
 # @exit   0 on success; non-zero if a step fails (the script stops there)
@@ -93,13 +94,37 @@ run_serve() {
     python3 -m http.server "$port" --bind 127.0.0.1 --directory dist
 }
 
+# Proves the recovery steps printed on every PDF are complete and correct.
+# It makes fresh backups, then recovers them with tools/check_printed_algorithm.py,
+# a separate program that follows only the printed steps. Needs python3 with the
+# "cryptography" package (python3 -m pip install cryptography).
+run_check_paper() {
+    cargo build -q -p tenon-web --example dump_vectors
+    # The BIP-39 English word list ships inside the tiny-bip39 crate that cargo
+    # has already downloaded; ask cargo where that crate is.
+    manifest="$(cargo metadata --format-version 1 | python3 -c '
+import json, sys
+for package in json.load(sys.stdin)["packages"]:
+    if package["name"] == "tiny-bip39":
+        print(package["manifest_path"])')"
+    wordlist="$(dirname "$manifest")/src/langs/english.txt"
+    dump=target/debug/examples/dump_vectors
+    {
+        "$dump" 2 3 0 "correct horse battery staple"
+        "$dump" 3 5 1 "$(python3 -c 'print("a longer secret that needs several QR codes. " * 60)')"
+        "$dump" 1 1 0 "x"
+        "$dump" 5 7 0 "five of seven"
+    } | python3 tools/check_printed_algorithm.py "$wordlist"
+}
+
 case "${1:-}" in
     test)  run_tests ;;
     build) run_build ;;
     serve) run_serve ;;
+    check-paper) run_check_paper ;;
     clean) rm -rf dist target ;;
     *)
-        echo "usage: ./build.sh test|build|serve|clean" >&2
+        echo "usage: ./build.sh test|build|serve|check-paper|clean" >&2
         exit 2
         ;;
 esac

@@ -1,0 +1,97 @@
+HOW TO RECOVER THE SECRET WITHOUT ANY PARTICULAR SOFTWARE          (tenon / paperback format v0)
+
+Whoever holds the MAIN DOCUMENT and enough KEY SHARDS (the number needed is printed on each page)
+can rebuild the secret by following these steps in any programming language. Nothing on this
+sheet is secret; the protection is in the keys alone. This is a description, not program code.
+Numbers written 0x.. are hexadecimal. "||" means "followed by". A byte is a number 0..255.
+
+BUILDING BLOCKS  (all are public standards with free libraries in every language)
+  QR       ISO/IEC 18004. Any QR reader gives the TEXT stored in a code.
+  BASE10   How a QR TEXT becomes BYTES. The text is the digit "9" followed by decimal digits.
+           Drop the "9". Count the "0" digits at the very front: each one is a zero byte at the
+           front of the result. Read the rest as one whole number and write that number in base
+           256, most significant byte first.
+  ZBASE32  The letters printed beside a code are the same BYTES another way: the letter "h",
+           then letters from the alphabet ybndrfg8ejkmcpqxot1uwisza345h769 (y=0 ... 9=31), each
+           standing for 5 bits, most significant first. Ignore "-" and spaces; drop spare bits.
+  VARINT   A whole number stored in 1 or more bytes ("unsigned LEB128"). Take bytes one at a
+           time: the low 7 bits of each byte are the next 7 bits of the number, least significant
+           group first. A byte below 0x80 is the last one.
+  AEAD     ChaCha20-Poly1305 as in RFC 8439: key 32 bytes, nonce 12 bytes; the last 16 bytes of
+           the ciphertext are the authentication tag. Decryption fails if anything was altered.
+  BIP39    The Bitcoin BIP-39 English word list: 2048 words, numbered 0 ("abandon") to 2047
+           ("zoo") in alphabetical order.
+  BLAKE2B  BLAKE2b with a 32-byte result (RFC 7693).   ED25519  signatures as in RFC 8032.
+
+STEP 1.  READ THE MAIN DOCUMENT
+  Scan every "document data" QR code and turn each TEXT into BYTES with BASE10. Each is:
+      0x50 0x62 ("Pb") || VARINT 0 || 0x44 ("D") || VARINT count || VARINT index || PIECE
+  Put the PIECEs in order of index (0 first) and join them. Call the result DOC.
+  (The separate small "checksum" code is not needed.)   DOC is, in this order:
+      VARINT version               must be 0
+      VARINT N                     how many key shards are needed
+      VARINT 0xfecaca201305        then NONCE_D: 12 bytes
+      VARINT 0xfccaca201305        then VARINT length, then CIPHER_D: that many bytes
+      0xed 0x01                    then PUB: 32 bytes (an Ed25519 public key)
+      0xef 0x01                    then SIG_D: 64 bytes (an Ed25519 signature)
+
+STEP 2.  OPEN N DIFFERENT KEY SHARDS  (repeat a-d for each)
+  a. Scan the shard's QR code (not its checksum code); BASE10 gives:
+      VARINT 0xfecaca201305, then NONCE_S: 12 bytes
+      VARINT 0xfccaca201305, then VARINT length, then CIPHER_S: that many bytes
+  b. Turn the shard's 24 codewords into its key. Write each word's BIP39 number as 11 bits, in
+     the printed order, to get 264 bits. The first 256 bits are KEY_S (32 bytes). The last 8
+     bits are only a check: they equal the first byte of SHA-256(KEY_S).
+  c. PLAIN_S = AEAD-decrypt(key KEY_S, nonce NONCE_S, ciphertext CIPHER_S, no associated data).
+     A failure means a codeword or a scan is wrong.
+  d. PLAIN_S is, in this order:
+      VARINT version               must be 0
+      CHECK: 36 bytes              0xa0 0xe4 0x02 0x20 then BLAKE2B of DOC
+      VARINT X                     this shard's x value; never 0, different for every shard
+      VARINT M                     then M VARINTs: Y[0], Y[1], ... Y[M-1]
+      VARINT threshold             equals N
+      VARINT L                     length in bytes of the shared key data
+      0xed 0x01                    then PUB: 32 bytes
+      0xef 0x01                    then SIG_S: 64 bytes
+
+STEP 3.  REBUILD THE SHARED KEY DATA  (Shamir's Secret Sharing)
+  All arithmetic is on 32-bit numbers in the finite field GF(2^32) defined by the polynomial
+  x^32 + x^22 + x^2 + x + 1.  In this field:
+      a + b  and  a - b  are both:  a XOR b
+      a * b  is:   p = 0
+                   do 32 times:  if b is odd then p = p XOR a
+                                 t = the top bit (bit 31) of a
+                                 a = a shifted left by one bit, keeping only the low 32 bits
+                                 if t is 1 then a = a XOR 0x00400007
+                                 b = b shifted right by one bit
+                   the answer is p
+      1 / a  is:   a multiplied by itself until it has been used 4294967294 times in all
+                   (that is a to the power 2^32 - 2; use repeated squaring to make it quick)
+  Number the N shards i = 1 .. N, with values X_i and Y_i[ ]. For every j from 0 to M-1:
+      for each shard i:   W_i = the product, over every other shard k, of
+                                X_k * ( 1 / ( X_k XOR X_i ) )
+      S[j] = the XOR, over all shards i, of  ( Y_i[j] * W_i )
+  Write each S[j] as 4 bytes, least significant byte first, join them in order of j, and keep
+  only the first L bytes. The result, KD, is:
+      VARINT 0xffcaca201305        then KEY_D: 32 bytes  (this is all that is needed)
+      one more VARINT              then 32 bytes: the signing key, or zeros if "sealed"
+
+STEP 4.  DECRYPT THE SECRET
+  AD = VARINT 0 || VARINT N || 0x6b || PUB       (PUB from the main document)
+  SECRET = AEAD-decrypt(key KEY_D, nonce NONCE_D, ciphertext CIPHER_D, associated data AD)
+  SECRET is the original data, byte for byte.
+
+OPTIONAL CHECKS  (recovery works without them; they reveal a forged, swapped or damaged page)
+  - PUB is identical on the main document and on every shard.
+  - CHECK on every shard equals 0xa0 0xe4 0x02 0x20 || BLAKE2B(DOC).
+  - ED25519-verify(PUB, SIG_D, message = DOC without its last 66 bytes) succeeds.
+  - ED25519-verify(PUB, SIG_S, message = PLAIN_S without its last 66 bytes) succeeds, each shard.
+  - No two shards have the same X. Every shard's threshold equals N.
+
+TO MAKE NEW DOCUMENTS run the steps backwards: choose random KEY_D, a random Ed25519 key pair and
+random nonces; for each 4 bytes of KD pick a random polynomial of degree N-1 over the field whose
+constant term is those 4 bytes (least significant byte first), and give each shard a random
+non-zero X with Y[j] = polynomial j evaluated at X.
+
+Software that does all of this: paperback (github.com/cyphar/paperback) and tenon, its fork.
+Both are free software under the GNU GPL version 3 or later.

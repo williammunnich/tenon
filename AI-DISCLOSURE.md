@@ -10,6 +10,7 @@ That covers:
 
 - `pkg/tenon-web/` (all files)
 - `web/` (all files)
+- `tools/` (all files)
 - `build.sh`, `README.md`, `AI-DISCLOSURE.md`, `CHANGES-FROM-UPSTREAM.md`, `docs/decisions.md`
 - `pkg/paperback-core/src/v0/pdf/payloads.rs`
 - the two small edits to upstream files listed in `CHANGES-FROM-UPSTREAM.md`
@@ -27,6 +28,7 @@ The cryptography and the PDF layout are **paperback**, by Aleksa Sarai and its c
 | Automated tests pass (`./build.sh test`) | Yes, 2026-12-21 |
 | App tried in desktop Chrome: self test, split, hand-off code, recover | Yes, 2026-12-21, by Claude |
 | QR codes on real paperback PDF pages are read by tenon's reader | Yes, from rendered pages at 150 dpi, 2026-12-21 |
+| The recovery steps printed on the PDFs recover real backups (`./build.sh check-paper`) | Yes, 2026-12-21: 2-of-3, 3-of-5 sealed, 1-of-1, 5-of-7, every shard combination |
 | Tried on an iPhone or Android phone, with a real camera | **No** |
 | Line-by-line review by a person | **No** |
 | Independent security audit | **No** |

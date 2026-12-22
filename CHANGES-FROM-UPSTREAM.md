@@ -22,6 +22,14 @@ tenon was forked from paperback at commit `aed348b` (https://github.com/cyphar/p
 | 2026-12-21 | `web/` | The web page. |
 | 2026-12-21 | `build.sh`, `AI-DISCLOSURE.md`, `CHANGES-FROM-UPSTREAM.md`, `docs/decisions.md` | Build script and documents. |
 
+| 2026-12-21 | `tools/check_printed_algorithm.py` | Independent check of the recovery steps printed on the PDFs. |
+
+## Different output
+
+| Date | What | Detail |
+|---|---|---|
+| 2026-12-21 | PDFs made by tenon have extra pages | A recovery-instructions sheet is appended after paperback's own page (in `pkg/tenon-web/src/session.rs`, not in upstream code). The first page and all QR contents are exactly paperback's. |
+
 ## Not changed
 
 The wire format, the cryptography (`pkg/paperback-core/src/shamir/`, `v0/backup.rs`, `v0/recover.rs`, `v0/wire/`), the PDF layout (`v0/pdf/generate.rs`) and the command-line tool (`src/`).

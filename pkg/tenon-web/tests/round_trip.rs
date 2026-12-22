@@ -12,7 +12,8 @@
 
 use tenon_web::session::{
     generate_secret, handoff_main, handoff_shard, make_backup, qr_luma, qr_svg, scan_luma,
-    self_test, MadeBackup, Receiver, Recovery, Scanned, MAX_SECRET_BYTES,
+    self_test, MadeBackup, Receiver, Recovery, Scanned, MAX_SECRET_BYTES, RECOVERY_SHEET,
+    SHEET_MAX_COLUMNS,
 };
 
 /// Feeds the main document and the chosen shards into a new recovery.
@@ -195,4 +196,42 @@ fn generated_secrets_are_fresh() {
 fn built_in_self_test_passes() {
     let report = self_test().unwrap();
     assert!(report.starts_with("OK"), "{}", report);
+}
+
+/// The printed recovery sheet obeys its layout rules, and every PDF carries it.
+///
+/// Whether the sheet's steps are *correct* is checked separately by
+/// `./build.sh check-paper` (an independent implementation of the steps).
+#[test]
+fn recovery_sheet_is_printable_and_printed() {
+    for (number, line) in RECOVERY_SHEET.lines().enumerate() {
+        assert!(line.is_ascii(), "line {} is not plain ASCII", number + 1);
+        assert!(
+            line.len() <= SHEET_MAX_COLUMNS,
+            "line {} is longer than {} characters",
+            number + 1,
+            SHEET_MAX_COLUMNS
+        );
+    }
+
+    /// Counts the pages of a PDF made by printpdf (each page object is
+    /// written as "/Type/Page" or "/Type /Page"; "/Pages" is the page list).
+    fn page_count(pdf: &[u8]) -> usize {
+        let text = String::from_utf8_lossy(pdf);
+        text.match_indices("/Type")
+            .filter(|(at, _)| {
+                let rest = text[at + 5..].trim_start();
+                rest.starts_with("/Page") && !rest.starts_with("/Pages")
+            })
+            .count()
+    }
+    let backup = make_backup(b"secret", 2, 2, false).unwrap();
+    assert!(
+        page_count(&backup.main_pdf) >= 2,
+        "main document has no sheet"
+    );
+    assert!(
+        page_count(&backup.shards[0].pdf) >= 2,
+        "key shard has no sheet"
+    );
 }

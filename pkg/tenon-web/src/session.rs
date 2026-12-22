@@ -183,8 +183,12 @@ pub fn make_backup(
 /// @return The PDF file as bytes.
 /// @throws String If PDF generation fails.
 fn main_document_pdf(main: &MainDocument) -> Result<Vec<u8>, String> {
-    main.to_pdf()
-        .map_err(|err| format!("Could not lay out the main document PDF: {}", err))?
+    let document = main
+        .to_pdf()
+        .map_err(|err| format!("Could not lay out the main document PDF: {}", err))?;
+    // paperback draws the main document on A4 paper.
+    append_recovery_sheet(&document, A4_MM)?;
+    document
         .save_to_bytes()
         .map_err(|err| format!("Could not write the main document PDF: {}", err))
 }
@@ -199,11 +203,88 @@ fn key_shard_pdf(
     shard: &EncryptedKeyShard,
     codewords: &KeyShardCodewords,
 ) -> Result<Vec<u8>, String> {
-    (shard, codewords)
+    let document = (shard, codewords)
         .to_pdf()
-        .map_err(|err| format!("Could not lay out the key shard PDF: {}", err))?
+        .map_err(|err| format!("Could not lay out the key shard PDF: {}", err))?;
+    // paperback draws key shards on A5 paper.
+    append_recovery_sheet(&document, A5_MM)?;
+    document
         .save_to_bytes()
         .map_err(|err| format!("Could not write the key shard PDF: {}", err))
+}
+
+/// The plain-language recovery steps printed in small type at the end of every
+/// PDF, so the paper can be read back without tenon, paperback or any website.
+///
+/// The text lives in its own file so it can be read and reviewed on its own.
+/// `tools/check_printed_algorithm.py` proves it is correct; run
+/// `./build.sh check-paper` after any change to it. Rules for the text: plain
+/// ASCII only (the built-in PDF font has no other characters) and at most
+/// `SHEET_MAX_COLUMNS` characters per line.
+pub const RECOVERY_SHEET: &str = include_str!("recovery_sheet.txt");
+
+/// Longest line allowed in `RECOVERY_SHEET`, in characters.
+pub const SHEET_MAX_COLUMNS: usize = 100;
+
+/// Paper sizes paperback uses, as (width, height) in millimetres.
+const A4_MM: (f32, f32) = (210.0, 297.0);
+const A5_MM: (f32, f32) = (148.0, 210.0);
+
+/// Adds the recovery sheet to a PDF as one or more extra pages of small type.
+///
+/// The type size is chosen to fit the paper: as large as the width allows, and
+/// one page if that keeps the type readable, otherwise several pages.
+///
+/// @param document The PDF being built (paperback has already drawn its page).
+/// @param paper_mm The (width, height) of the paper in millimetres.
+/// @throws String If the PDF library refuses the font.
+fn append_recovery_sheet(
+    document: &printpdf::PdfDocumentReference,
+    paper_mm: (f32, f32),
+) -> Result<(), String> {
+    use printpdf::{BuiltinFont, Mm};
+
+    const MM_PER_POINT: f32 = 0.352_778; // one typographic point in millimetres
+    const MARGIN_MM: f32 = 6.0;
+    const COURIER_WIDTH: f32 = 0.6; // every Courier letter is 0.6 of the type size wide
+    const LINE_SPACING: f32 = 1.18; // line height as a multiple of the type size
+    const LARGEST_POINTS: f32 = 8.0; // no need to print bigger than this
+    const SMALLEST_ONE_PAGE_POINTS: f32 = 5.5; // below this, use more pages instead
+
+    let (paper_width, paper_height) = paper_mm;
+    let usable_width = (paper_width - 2.0 * MARGIN_MM) / MM_PER_POINT;
+    let usable_height = (paper_height - 2.0 * MARGIN_MM) / MM_PER_POINT;
+    let lines: Vec<&str> = RECOVERY_SHEET.lines().collect();
+
+    // Largest type that still fits the longest allowed line across the page.
+    let by_width = (usable_width / (COURIER_WIDTH * SHEET_MAX_COLUMNS as f32)).min(LARGEST_POINTS);
+    // Type size at which every line fits on a single page.
+    let one_page = usable_height / (lines.len() as f32 * LINE_SPACING);
+    let points = if one_page >= SMALLEST_ONE_PAGE_POINTS {
+        one_page.min(by_width)
+    } else {
+        by_width
+    };
+    let line_height = points * LINE_SPACING;
+    let lines_per_page = ((usable_height / line_height).floor() as usize).max(1);
+
+    // Courier is one of the fonts every PDF reader has built in, so nothing
+    // needs to be embedded and the file stays small.
+    let font = document
+        .add_builtin_font(BuiltinFont::Courier)
+        .map_err(|err| format!("Could not add the recovery sheet font: {}", err))?;
+
+    for page_lines in lines.chunks(lines_per_page) {
+        let (page, layer) =
+            document.add_page(Mm(paper_width), Mm(paper_height), "Recovery instructions");
+        let layer = document.get_page(page).get_layer(layer);
+        for (row, line) in page_lines.iter().enumerate() {
+            // PDF measures from the bottom of the page, so count down from the top.
+            let y = paper_height - MARGIN_MM - (row as f32 + 1.0) * line_height * MM_PER_POINT;
+            layer.use_text(*line, points, Mm(MARGIN_MM), Mm(y), &font);
+        }
+    }
+    Ok(())
 }
 
 /// What one scanned or pasted piece of text turned out to be.

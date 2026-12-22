@@ -17,6 +17,8 @@ tenon is a fork of [paperback](https://github.com/cyphar/paperback) by Aleksa Sa
 
 Example: 3 founders each hold a shard, 2 are needed. Any two of them, with the main document, can recover the secret. One alone learns nothing.
 
+**Every PDF ends with a "how to recover without any software" sheet** in small print: the complete steps, in plain language, for reading the QR codes and decrypting the secret with any programming language. If tenon, paperback and every website are gone, the paper still explains itself. The sheet's text is `pkg/tenon-web/src/recovery_sheet.txt`, and `./build.sh check-paper` proves it is correct (see "Run, test, build").
+
 Documents are in paperback's format ("v0"): PDFs made here can be recovered with the paperback command-line tool, and the other way round.
 
 ### What the app never does
@@ -43,8 +45,11 @@ web/                    the page: HTML, CSS, JavaScript (no framework, no depend
 pkg/tenon-web/          Rust code compiled to WebAssembly for the page
   src/session.rs          all the logic: split, recover, hand-off, QR reading
   src/bindings.rs         thin layer the page calls
+  src/recovery_sheet.txt  the recovery steps printed at the end of every PDF
   tests/round_trip.rs     tests
   examples/scan_pgm.rs    developer check: read QR codes from a rendered PDF page
+  examples/               also: dump_vectors.rs (test data), sample_pdfs.rs (PDFs to look at)
+tools/check_printed_algorithm.py   independent check of the printed recovery steps
 pkg/paperback-core/     upstream paperback library (cryptography, PDF drawing)
 src/                    upstream paperback command-line tool (unchanged)
 build.sh                test / build / serve / clean
@@ -59,6 +64,7 @@ Cryptography (all upstream, see `DESIGN.md`): the secret is encrypted with ChaCh
 Added by tenon:
 - **Hand-off codes** (`TENON1 S ...` / `TENON1 M ...`): a shard or main document packed into QR text for screen-to-camera transfer. Never printed.
 - **Scribble secrets**: `SHA-256(label ‖ 32 system-random bytes ‖ scribble data)`. System randomness is always included, so scribbles can only add randomness.
+- **Recovery sheet**: one or two extra pages of fine print at the end of every PDF (see above).
 - **QR reading** in Rust (the `rqrr` library), so there is no JavaScript dependency.
 
 Every change to upstream files is listed in [CHANGES-FROM-UPSTREAM.md](CHANGES-FROM-UPSTREAM.md).
@@ -85,8 +91,13 @@ If Rust on your machine needs special settings (a `PATH`, `RUSTUP_HOME`), put `e
 ./build.sh test     # all Rust tests (upstream's and tenon's)
 ./build.sh build    # build the app into dist/
 ./build.sh serve    # build, then open http://localhost:8377
+./build.sh check-paper   # prove the recovery steps printed on the PDFs work
 ./build.sh clean    # delete dist/ and target/
 ```
+
+`check-paper` makes fresh backups and recovers them with `tools/check_printed_algorithm.py`, a separate Python program that shares no code with tenon or paperback and follows only the printed steps. It needs `python3 -m pip install cryptography`. Run it whenever `recovery_sheet.txt` changes.
+
+Look at the printed pages: `cargo run -p tenon-web --example sample_pdfs -- some-folder` writes a throwaway backup's PDFs.
 
 Check real paper: render a PDF page to a picture and scan it with the same reader the app uses.
 

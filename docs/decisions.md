@@ -2,6 +2,14 @@
 
 Bigger choices, with the date, the reason, and what was rejected. Newest first.
 
+## 2026-12-21 · Every PDF carries the full recovery steps, as extra pages of fine print
+
+- **Decided:** each PDF ends with a "how to recover without any software" sheet: byte layouts, the finite-field arithmetic, and the four steps, in plain language (not program code). One page on A4 (main document), two on A5 (key shards).
+- **Why:** William asked that every printed page explain, in the fine print or around the edges, the algorithm needed to scan the codes and decrypt, so the paper works even if the app and its website no longer exist.
+- **Why extra pages and not the margins:** paperback's page layout is fixed in upstream code and its margins are 5 mm; the full description is about 100 lines. Appending pages leaves upstream's layout untouched. So it is "every document", not literally every sheet of paper: keep the pages of one PDF together.
+- **How it is kept honest:** `tools/check_printed_algorithm.py` is a second implementation written only from the sheet. `./build.sh check-paper` recovers fresh backups with it, including the optional signature checks.
+- **Rejected:** a link to online documentation (links die); printing source code (William asked for pseudocode, and code is tied to one language).
+
 ## 2026-12-21 · Scribbles are mixed with system randomness, never used alone
 
 - **Decided:** "Make a new random secret together" computes `SHA-256(label ‖ 32 system-random bytes ‖ scribble data)`.
