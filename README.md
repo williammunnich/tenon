@@ -1,10 +1,14 @@
 # tenon
 
+> **Not yet reviewed by a person. Not yet security audited.**
+> This code was written with an AI assistant and no human has read it line by line, and no independent security audit has been done. Do not trust it with a secret you cannot afford to lose or leak.
+> This notice will be taken off when both are done: a full human review and a security audit. See [AI-DISCLOSURE.md](AI-DISCLOSURE.md).
+
 Split a secret into paper "key shards" so that several people must come together to use it, from a phone or laptop browser, with no server.
 
 tenon is a fork of [paperback](https://github.com/cyphar/paperback) by Aleksa Sarai. paperback does the cryptography and draws the PDFs; tenon adds a web app around it. The name is the working name of the project (a tenon is the tongue of a mortise-and-tenon wood joint: the pieces only hold when they are fitted together).
 
-**Status: experimental. Not audited. Do not rely on it alone for anything you cannot afford to lose.** See "What it does not protect against" below.
+**Status: experimental.** See "What it does not protect against" below.
 
 ## What it does
 
@@ -114,7 +118,9 @@ After it has been opened once, the app works offline. On a phone, use "Add to Ho
 
 To check a hosted copy against the source: build it yourself and compare `dist/SHA256SUMS` with the files the host serves.
 
-Not deployed anywhere yet. There is no git remote for the fork yet; `upstream` points at paperback.
+The app is not hosted anywhere yet.
+
+Git remotes: `origin` is the public fork, https://github.com/williammunnich/tenon (branch `tenon`). `upstream` is paperback, https://github.com/cyphar/paperback, for fetching only.
 
 ## Using it on phones
 

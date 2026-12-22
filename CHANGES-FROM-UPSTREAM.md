@@ -13,6 +13,8 @@ tenon was forked from paperback at commit `aed348b` (https://github.com/cyphar/p
 | 2026-12-21 | `.gitignore` | Added `/dist` and `/.local-env.sh`. | Build output and machine-local settings. |
 | 2026-12-21 | `README.md` | Moved to `docs/UPSTREAM-README.md`; a new README describes tenon. | The project is now a different thing to a newcomer. |
 
+| 2026-12-21 | `.github/` (`dependabot.yml`, `workflows/binaries.yml`, `workflows/ci.yml`) | Removed. | They are upstream's automation for its own repository. This fork runs no automated workflows; tests are run by hand with `./build.sh test`. |
+
 ## New files
 
 | Date | Path | What it is |
