@@ -4,6 +4,8 @@
 > This code was written with an AI assistant and no human has read it line by line, and no independent security audit has been done. Do not trust it with a secret you cannot afford to lose or leak.
 > This notice will be taken off when both are done: a full human review and a security audit. See [AI-DISCLOSURE.md](AI-DISCLOSURE.md).
 
+**Live here: https://williammunnich.github.io/tenon/**
+
 Split a secret into paper "key shards" so that several people must come together to use it, from a phone or laptop browser, with no server.
 
 tenon is a fork of [paperback](https://github.com/cyphar/paperback) by Aleksa Sarai. paperback does the cryptography and draws the PDFs; tenon adds a web app around it. The name is the working name of the project (a tenon is the tongue of a mortise-and-tenon wood joint: the pieces only hold when they are fitted together).
