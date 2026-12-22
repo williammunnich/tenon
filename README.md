@@ -186,22 +186,30 @@ Documents are in paperback's format ("v0"): PDFs made here can be recovered with
 
 ```
 web/                    the page: HTML, CSS, JavaScript (no framework, no dependencies)
-  index.html              the four screens
+  index.html              the five screens: Split, Receive, Recover, How, Check
   app.js                  what the buttons do; calls into the Rust code
   sw.js                   offline copy of the app's files
 pkg/tenon-web/          Rust code compiled to WebAssembly for the page
-  src/session.rs          all the logic: split, recover, hand-off, QR reading
+  src/session.rs          all the logic: split, break-glass, verify, recover, hand-off,
+                          QR reading, version check, the recovery sheet on the PDFs
   src/bindings.rs         thin layer the page calls
   src/recovery_sheet.txt  the recovery steps printed at the end of every PDF
   tests/round_trip.rs     tests
+  examples/make_example.rs  writes the worked example (run by ./build.sh example)
   examples/scan_pgm.rs    developer check: read QR codes from a rendered PDF page
   examples/               also: dump_vectors.rs (test data), sample_pdfs.rs (PDFs to look at)
-tools/check_printed_algorithm.py   independent check of the printed recovery steps
+tools/
+  check_printed_algorithm.py  independent Python check of the printed recovery steps
+  explain_example.py          writes examples/2-of-3/README.md with every number computed
+examples/2-of-3/        worked example: PDFs, page pictures, values, step-by-step numbers
 pkg/paperback-core/     upstream paperback library (cryptography, PDF drawing)
 src/                    upstream paperback command-line tool (unchanged)
-build.sh                test / build / serve / clean
+build.sh                test / build / serve / check-paper / example / publish / clean
 dist/                   the built app (made by build.sh, not in git)
-docs/                   decisions, upstream's README
+docs/
+  decisions.md            why things are the way they are
+  walkthrough/            screenshots and PDFs of the run shown at the top of this README
+  UPSTREAM-README.md      paperback's own README
 ```
 
 The flow when someone taps "Split": `app.js` → `BackupSet` in `bindings.rs` → `make_backup` in `session.rs` → paperback-core (`Backup::new`, `to_pdf`). Recovery is the same in reverse through `RecoverySession` / `Recovery`.

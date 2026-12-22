@@ -89,6 +89,9 @@ Bigger choices, with the date, the reason, and what was rejected. Newest first.
 ## Open
 
 - Name: "tenon" is a working name; not checked against existing projects or trademarks.
-- Where the fork is published and where the app is hosted.
+- Closed 2026-12-21: the fork is public at github.com/williammunnich/tenon and the app is hosted at williammunnich.github.io/tenon/ (GitHub Pages, `./build.sh publish`).
+- Phone-to-phone Bluetooth would need native apps; not planned.
+- QR reading of dense key shard codes from poor pictures (see "Photos are scanned at several sizes").
+- The walk-through PDFs in `docs/walkthrough` predate the version block on the recovery sheet.
 - Not yet tried on real phones.
 - Reading a saved PDF file directly on the same phone (today: scan it from paper or another screen, or use a photo).
