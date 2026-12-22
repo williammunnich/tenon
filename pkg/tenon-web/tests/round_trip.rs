@@ -11,9 +11,9 @@
 //! @date Last edited 2026-12-21
 
 use tenon_web::session::{
-    generate_secret, handoff_main, handoff_shard, make_backup, qr_luma, qr_svg, scan_luma,
-    self_test, MadeBackup, Receiver, Recovery, Scanned, MAX_SECRET_BYTES, RECOVERY_SHEET,
-    SHEET_MAX_COLUMNS,
+    generate_secret, handoff_main, handoff_shard, make_backup, make_break_glass, qr_luma, qr_svg,
+    scan_luma, self_test, MadeBackup, Receiver, Recovery, Scanned, BREAK_GLASS_NOTICE,
+    MAX_SECRET_BYTES, RECOVERY_SHEET, SHEET_MAX_COLUMNS,
 };
 
 /// Feeds the main document and the chosen shards into a new recovery.
@@ -234,4 +234,31 @@ fn recovery_sheet_is_printable_and_printed() {
         page_count(&backup.shards[0].pdf) >= 2,
         "key shard has no sheet"
     );
+}
+
+/// A break-glass set is opened by its one shard alone, is separate from the
+/// normal set, and its shard cannot stand in for a normal shard.
+#[test]
+fn break_glass_set_opens_alone_and_stays_separate() {
+    let secret = b"break glass secret";
+    let normal = make_backup(secret, 2, 3, false).unwrap();
+    let glass = make_break_glass(secret).unwrap();
+
+    assert_eq!(glass.quorum_size, 1);
+    assert_eq!(glass.shards.len(), 1);
+    assert_ne!(glass.document_id, normal.document_id);
+    assert_eq!(recovery_with(&glass, &[0]).recover().unwrap(), secret);
+
+    // One normal shard plus the break-glass shard must not open the normal set.
+    let mut mixed = recovery_with(&normal, &[0]);
+    let foreign = &glass.shards[0];
+    mixed.add_text(&foreign.qr_payload).unwrap();
+    assert!(mixed
+        .unlock_shard(&foreign.checksum, &foreign.codewords.join(" "))
+        .is_err());
+    assert!(mixed.recover().is_err());
+
+    for line in BREAK_GLASS_NOTICE.lines() {
+        assert!(line.is_ascii() && line.len() <= SHEET_MAX_COLUMNS);
+    }
 }

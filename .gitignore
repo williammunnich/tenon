@@ -2,3 +2,4 @@
 /dist
 /.local-env.sh
 *.swp
+__pycache__/

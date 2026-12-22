@@ -7,6 +7,7 @@
 #         ./build.sh build   build the web app into dist/
 #         ./build.sh serve   build, then serve dist/ at http://localhost:8377
 #         ./build.sh check-paper   prove the recovery steps printed on the PDFs work
+#         ./build.sh example       remake the worked example in examples/2-of-3
 #         ./build.sh publish       build, then put dist/ on the public website (GitHub Pages)
 #         ./build.sh clean   delete dist/ and target/
 # @env    PORT   port for "serve" (default 8377)
@@ -95,20 +96,47 @@ run_serve() {
     python3 -m http.server "$port" --bind 127.0.0.1 --directory dist
 }
 
+# Prints the path of the BIP-39 English word list (2048 words).
+# It ships inside the tiny-bip39 crate that cargo has already downloaded;
+# this asks cargo where that crate is.
+wordlist_path() {
+    manifest="$(cargo metadata --format-version 1 | python3 -c '
+import json, sys
+for package in json.load(sys.stdin)["packages"]:
+    if package["name"] == "tiny-bip39":
+        print(package["manifest_path"])')"
+    echo "$(dirname "$manifest")/src/langs/english.txt"
+}
+
+# Remakes the worked example in examples/2-of-3: a fresh 2-of-3 backup of a
+# public example secret plus a break-glass set, as PDFs, a picture of every
+# page, values.json, and a README that walks through every number.
+# Needs pdftoppm (from poppler: "brew install poppler") for the pictures and
+# the Python package "cryptography". Keys are random, so every run replaces
+# the whole example with a different one.
+run_example() {
+    folder=examples/2-of-3
+    cargo build -q -p tenon-web --example make_example
+    rm -rf "$folder"
+    mkdir -p "$folder/pages"
+    # The PDF code prints a debug copy of the main document; it is not needed here.
+    target/debug/examples/make_example "$folder" >/dev/null
+    for pdf in "$folder"/*.pdf; do
+        # 72 dots per inch, grey: small files that still show the layout.
+        # The PDFs themselves are the full-quality copies.
+        pdftoppm -r 72 -gray -png "$pdf" "$folder/pages/$(basename "$pdf" .pdf)"
+    done
+    python3 tools/explain_example.py "$(wordlist_path)" "$folder"
+    python3 tools/check_printed_algorithm.py "$(wordlist_path)" < "$folder/values.json"
+}
+
 # Proves the recovery steps printed on every PDF are complete and correct.
 # It makes fresh backups, then recovers them with tools/check_printed_algorithm.py,
 # a separate program that follows only the printed steps. Needs python3 with the
 # "cryptography" package (python3 -m pip install cryptography).
 run_check_paper() {
     cargo build -q -p tenon-web --example dump_vectors
-    # The BIP-39 English word list ships inside the tiny-bip39 crate that cargo
-    # has already downloaded; ask cargo where that crate is.
-    manifest="$(cargo metadata --format-version 1 | python3 -c '
-import json, sys
-for package in json.load(sys.stdin)["packages"]:
-    if package["name"] == "tiny-bip39":
-        print(package["manifest_path"])')"
-    wordlist="$(dirname "$manifest")/src/langs/english.txt"
+    wordlist="$(wordlist_path)"
     dump=target/debug/examples/dump_vectors
     {
         "$dump" 2 3 0 "correct horse battery staple"
@@ -151,10 +179,11 @@ case "${1:-}" in
     build) run_build ;;
     serve) run_serve ;;
     check-paper) run_check_paper ;;
+    example) run_example ;;
     publish) run_publish ;;
     clean) rm -rf dist target ;;
     *)
-        echo "usage: ./build.sh test|build|serve|check-paper|publish|clean" >&2
+        echo "usage: ./build.sh test|build|serve|check-paper|example|publish|clean" >&2
         exit 2
         ;;
 esac

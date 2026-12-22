@@ -102,6 +102,15 @@ pub fn generate_secret(scribbles: &[u8]) -> Result<String, JsError> {
     session::generate_secret(scribbles).map_err(js_error)
 }
 
+/// Returns the recovery steps exactly as they are printed on every PDF, so
+/// the page can show the same text (one source, no second copy to keep in step).
+///
+/// @return The text of `recovery_sheet.txt`.
+#[wasm_bindgen]
+pub fn recovery_sheet() -> String {
+    session::RECOVERY_SHEET.to_string()
+}
+
 /// Draws a QR code as SVG markup, for showing on screen.
 ///
 /// @param text The text to encode.
@@ -167,6 +176,18 @@ impl BackupSet {
         sealed: bool,
     ) -> Result<BackupSet, JsError> {
         session::make_backup(secret, quorum_size, num_shards, sealed)
+            .map(|inner| BackupSet { inner })
+            .map_err(js_error)
+    }
+
+    /// Makes a break-glass set: a separate copy one holder can open alone.
+    /// See `session::make_break_glass`.
+    ///
+    /// @param secret The same secret that was split.
+    /// @return A set with one main document and one key shard.
+    /// @throws JsError The same errors as the constructor.
+    pub fn break_glass(secret: &[u8]) -> Result<BackupSet, JsError> {
+        session::make_break_glass(secret)
             .map(|inner| BackupSet { inner })
             .map_err(js_error)
     }

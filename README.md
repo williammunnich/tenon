@@ -6,7 +6,26 @@
 
 **Live here: https://williammunnich.github.io/tenon/**
 
-Split a secret into paper "key shards" so that several people must come together to use it, from a phone or laptop browser, with no server.
+## TL;DR
+
+tenon is a small web app that turns one secret (a master password, a recovery key) into printed pages with QR codes, so that **several people must come together to use it**: for example any 2 of 3. One person alone learns nothing. It runs entirely in the browser of a phone or laptop, works offline, sends nothing anywhere and stores nothing. The pages explain in small print how to recover the secret without tenon.
+
+## Intended use
+
+A small company, co-op or family has a secret that must not depend on one person and must not be lost: the root password of the password vault, the recovery codes of the domain or cloud account, a disk encryption key.
+
+1. The owners meet, open the app, switch to airplane mode, and split the secret, for example into 3 key shards of which 2 are needed.
+2. Each owner takes one key shard on paper. The main document (the encrypted secret) can be copied freely.
+3. Optionally they make sealed **break-glass copies** for a lawyer or other trusted outsider, who can open the secret alone if the owners cannot.
+4. When the secret is needed, enough holders meet, scan their pages, and the app shows it.
+
+It is not meant for secrets you use every day, and not yet for secrets you cannot afford to lose or leak (see the notice above).
+
+## Credit
+
+tenon is a fork of **[paperback](https://github.com/cyphar/paperback) by Aleksa Sarai (cyphar)**. The idea of paper backups with a quorum of key shards, the document format, all of the cryptography and the PDF pages with their QR codes are paperback's work, used here unchanged under its licence, the GNU GPL version 3 or later. tenon adds a browser front end, the hand-off between phones, break-glass copies and the printed recovery steps. If tenon is useful to you, the credit for the hard part goes to paperback. Its own README is kept in [docs/UPSTREAM-README.md](docs/UPSTREAM-README.md), and every change made to its files is listed in [CHANGES-FROM-UPSTREAM.md](CHANGES-FROM-UPSTREAM.md).
+
+The splitting method is Shamir's Secret Sharing (Adi Shamir, "How to Share a Secret", 1979).
 
 tenon is a fork of [paperback](https://github.com/cyphar/paperback) by Aleksa Sarai. paperback does the cryptography and draws the PDFs; tenon adds a web app around it. The name is the working name of the project (a tenon is the tongue of a mortise-and-tenon wood joint: the pieces only hold when they are fitted together).
 
@@ -19,9 +38,20 @@ tenon is a fork of [paperback](https://github.com/cyphar/paperback) by Aleksa Sa
 | **Split** | Type a secret, or make a new one together by scribbling on the screen. Choose how many shards to make and how many are needed. You get one *main document* (the secret, encrypted) and one *key shard* per person, as PDFs. |
 | **Receive** | A shard holder points their own phone at the splitting phone's screen and scans a "hand-off" QR code. Their phone builds the PDF itself. No network, Bluetooth or file transfer is involved. |
 | **Recover** | Scan the QR codes on the main document and on enough key shards, type each shard's codewords, and the secret is shown. |
+| **How** | Explains the idea and the maths in plain words, and shows the complete "recreate it from scratch" steps (the same text that is printed on every PDF). Works offline like the rest. |
 | **Check** | Runs the whole process with a throwaway secret, so you can see that this copy works on this device. |
 
 Example: 3 founders each hold a shard, 2 are needed. Any two of them, with the main document, can recover the secret. One alone learns nothing.
+
+**A worked example with every page and every number** is in [examples/2-of-3](examples/2-of-3/README.md): one secret, three key shards, any two recover it, plus a break-glass set. It shows the PDFs, a picture of each page, how the pages were made (encryption) and how the secret comes back (decryption).
+
+### Break-glass copies
+
+A break-glass copy lets one trusted holder (a lawyer, say) open a secret alone, for the day the shard holders cannot meet. In "Split", open "Break-glass copies" and choose how many to make.
+
+- Each copy is a **completely separate set**: its own random keys, its own main document, one key shard. It shares nothing with the normal key shards or with the other copies, and its pages are marked "BREAK-GLASS COPY". It is not a special Shamir share: one ordinary share can never open a secret that needs several.
+- **Which secret goes in it?** If the system you are protecting allows more than one administrator, create a separate emergency account and type its password into "A different secret for the break-glass copies". Its use then shows in the logs under its own name, and it can be cancelled without changing the main secret. If the system has only one password, leave that box empty and the copies protect the same secret.
+- Whoever holds both pages of a copy can open it. Keep them in a sealed, signed envelope, write down every opening, and consider cutting the codewords off the key shard for a second person.
 
 **Every PDF ends with a "how to recover without any software" sheet** in small print: the complete steps, in plain language, for reading the QR codes and decrypting the secret with any programming language. If tenon, paperback and every website are gone, the paper still explains itself. The sheet's text is `pkg/tenon-web/src/recovery_sheet.txt`, and `./build.sh check-paper` proves it is correct (see "Run, test, build").
 
@@ -98,13 +128,16 @@ If Rust on your machine needs special settings (a `PATH`, `RUSTUP_HOME`), put `e
 ./build.sh build    # build the app into dist/
 ./build.sh serve    # build, then open http://localhost:8377
 ./build.sh check-paper   # prove the recovery steps printed on the PDFs work
+./build.sh example       # remake the worked example in examples/2-of-3
 ./build.sh publish       # build and put the app on the public website
 ./build.sh clean    # delete dist/ and target/
 ```
 
 `check-paper` makes fresh backups and recovers them with `tools/check_printed_algorithm.py`, a separate Python program that shares no code with tenon or paperback and follows only the printed steps. It needs `python3 -m pip install cryptography`. Run it whenever `recovery_sheet.txt` changes.
 
-Look at the printed pages: `cargo run -p tenon-web --example sample_pdfs -- some-folder` writes a throwaway backup's PDFs.
+`example` replaces `examples/2-of-3` with a fresh backup of the public example secret: PDFs, page pictures and a README in which every number is computed by `tools/explain_example.py`. It needs `pdftoppm` (`brew install poppler`) and the Python package `cryptography`.
+
+Look at the printed pages: the PDFs in `examples/2-of-3`, or `cargo run -p tenon-web --example sample_pdfs -- some-folder` for a throwaway backup's PDFs.
 
 Check real paper: render a PDF page to a picture and scan it with the same reader the app uses.
 

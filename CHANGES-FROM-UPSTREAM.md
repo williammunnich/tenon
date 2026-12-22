@@ -24,12 +24,14 @@ tenon was forked from paperback at commit `aed348b` (https://github.com/cyphar/p
 | 2026-12-21 | `web/` | The web page. |
 | 2026-12-21 | `build.sh`, `AI-DISCLOSURE.md`, `CHANGES-FROM-UPSTREAM.md`, `docs/decisions.md` | Build script and documents. |
 
+| 2026-12-21 | `examples/2-of-3/`, `tools/explain_example.py`, `pkg/tenon-web/examples/make_example.rs` | A worked example (PDFs, page pictures, every number) and the programs that make it. |
 | 2026-12-21 | `tools/check_printed_algorithm.py` | Independent check of the recovery steps printed on the PDFs. |
 
 ## Different output
 
 | Date | What | Detail |
 |---|---|---|
+| 2026-12-21 | Break-glass copies | A separate 1-of-1 sealed backup made with upstream's own functions; its recovery sheet starts with a "BREAK-GLASS COPY" notice. No format change: paperback reads it as an ordinary backup. |
 | 2026-12-21 | PDFs made by tenon have extra pages | A recovery-instructions sheet is appended after paperback's own page (in `pkg/tenon-web/src/session.rs`, not in upstream code). The first page and all QR contents are exactly paperback's. |
 
 ## Not changed

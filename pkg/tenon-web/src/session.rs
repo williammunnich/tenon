@@ -115,6 +115,60 @@ pub fn make_backup(
     num_shards: u32,
     sealed: bool,
 ) -> Result<MadeBackup, String> {
+    build_backup(secret, quorum_size, num_shards, sealed, None)
+}
+
+/// The notice printed at the top of the recovery sheet of a break-glass set.
+/// Plain ASCII, at most `SHEET_MAX_COLUMNS` characters per line.
+pub const BREAK_GLASS_NOTICE: &str = "\
+*** BREAK-GLASS COPY ***
+This main document and its ONE key shard recover what they protect with nobody else present.
+Whoever holds both pages (with the codewords) holds that secret. Keep them sealed, and record
+every time the seal is opened. For two-person control, cut the codewords off the key shard
+and give them to a different person.
+";
+
+/// Makes a "break-glass" set: a separate, sealed copy that one trusted
+/// holder can open alone, for the day the normal shard holders cannot meet.
+///
+/// How: it is simply a second, independent backup that needs 1 shard and has
+/// exactly 1 shard. Its main document and its shard are unrelated to the
+/// normal set (different keys, different names), so they cannot be mixed up
+/// with it, and losing or revoking one set does not touch the other.
+///
+/// What it is not: it is not a special Shamir share. A single ordinary share
+/// can never open a secret that needs several; "one person can open it" always
+/// means that person holds a full copy. The set is sealed (no further shards
+/// can be made from it).
+///
+/// @param secret What this copy protects: the same secret that was given to
+///   `make_backup`, or (better, where the protected system allows it) the
+///   password of a separate emergency account.
+/// @return A backup with one main document and one key shard, whose PDFs carry
+///   `BREAK_GLASS_NOTICE` at the top of their recovery sheet.
+/// @throws String The same errors as `make_backup`.
+pub fn make_break_glass(secret: &[u8]) -> Result<MadeBackup, String> {
+    build_backup(secret, 1, 1, true, Some(BREAK_GLASS_NOTICE))
+}
+
+/// Does the work of `make_backup` and `make_break_glass`.
+///
+/// @param secret The bytes to protect.
+/// @param quorum_size How many shards are needed to recover.
+/// @param num_shards How many shards to make.
+/// @param sealed If true, no extra shards can ever be made.
+/// @param notice Text to print at the top of each PDF's recovery sheet, or
+///   `None` for the plain sheet.
+/// @return The PDFs and the texts inside their QR codes.
+/// @throws String A sentence for the user, if an input is out of range or
+///   PDF generation fails.
+fn build_backup(
+    secret: &[u8],
+    quorum_size: u32,
+    num_shards: u32,
+    sealed: bool,
+    notice: Option<&str>,
+) -> Result<MadeBackup, String> {
     if secret.is_empty() {
         return Err("The secret is empty.".into());
     }
@@ -146,7 +200,7 @@ pub fn make_backup(
     .map_err(|err| format!("Could not create the backup: {}", err))?;
 
     let main_document = backup.main_document().clone();
-    let main_pdf = main_document_pdf(&main_document)?;
+    let main_pdf = main_document_pdf(&main_document, notice)?;
     let main_qr_payloads = payloads::main_document_qr_payloads(&main_document)
         .map_err(|err| format!("Could not build the main document QR codes: {}", err))?;
 
@@ -161,7 +215,7 @@ pub fn make_backup(
         shards.push(MadeShard {
             id: shard.id(),
             checksum: encrypted.checksum_string(),
-            pdf: key_shard_pdf(&encrypted, &codewords)?,
+            pdf: key_shard_pdf(&encrypted, &codewords, notice)?,
             qr_payload: payloads::key_shard_qr_payload(&encrypted),
             codewords,
         });
@@ -180,14 +234,15 @@ pub fn make_backup(
 /// Builds the PDF for a main document.
 ///
 /// @param main The main document.
+/// @param notice Text for the top of the recovery sheet, or `None`.
 /// @return The PDF file as bytes.
 /// @throws String If PDF generation fails.
-fn main_document_pdf(main: &MainDocument) -> Result<Vec<u8>, String> {
+fn main_document_pdf(main: &MainDocument, notice: Option<&str>) -> Result<Vec<u8>, String> {
     let document = main
         .to_pdf()
         .map_err(|err| format!("Could not lay out the main document PDF: {}", err))?;
     // paperback draws the main document on A4 paper.
-    append_recovery_sheet(&document, A4_MM)?;
+    append_recovery_sheet(&document, A4_MM, notice)?;
     document
         .save_to_bytes()
         .map_err(|err| format!("Could not write the main document PDF: {}", err))
@@ -197,17 +252,19 @@ fn main_document_pdf(main: &MainDocument) -> Result<Vec<u8>, String> {
 ///
 /// @param shard The encrypted shard.
 /// @param codewords The codewords that decrypt it (printed on the page).
+/// @param notice Text for the top of the recovery sheet, or `None`.
 /// @return The PDF file as bytes.
 /// @throws String If the codewords do not fit the shard or PDF generation fails.
 fn key_shard_pdf(
     shard: &EncryptedKeyShard,
     codewords: &KeyShardCodewords,
+    notice: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     let document = (shard, codewords)
         .to_pdf()
         .map_err(|err| format!("Could not lay out the key shard PDF: {}", err))?;
     // paperback draws key shards on A5 paper.
-    append_recovery_sheet(&document, A5_MM)?;
+    append_recovery_sheet(&document, A5_MM, notice)?;
     document
         .save_to_bytes()
         .map_err(|err| format!("Could not write the key shard PDF: {}", err))
@@ -237,10 +294,12 @@ const A5_MM: (f32, f32) = (148.0, 210.0);
 ///
 /// @param document The PDF being built (paperback has already drawn its page).
 /// @param paper_mm The (width, height) of the paper in millimetres.
+/// @param notice Lines to print above the sheet (for a break-glass set), or `None`.
 /// @throws String If the PDF library refuses the font.
 fn append_recovery_sheet(
     document: &printpdf::PdfDocumentReference,
     paper_mm: (f32, f32),
+    notice: Option<&str>,
 ) -> Result<(), String> {
     use printpdf::{BuiltinFont, Mm};
 
@@ -254,7 +313,13 @@ fn append_recovery_sheet(
     let (paper_width, paper_height) = paper_mm;
     let usable_width = (paper_width - 2.0 * MARGIN_MM) / MM_PER_POINT;
     let usable_height = (paper_height - 2.0 * MARGIN_MM) / MM_PER_POINT;
-    let lines: Vec<&str> = RECOVERY_SHEET.lines().collect();
+    // The notice, when there is one, goes first, then a blank line, then the sheet.
+    let mut lines: Vec<&str> = Vec::new();
+    if let Some(notice) = notice {
+        lines.extend(notice.lines());
+        lines.push("");
+    }
+    lines.extend(RECOVERY_SHEET.lines());
 
     // Largest type that still fits the longest allowed line across the page.
     let by_width = (usable_width / (COURIER_WIDTH * SHEET_MAX_COLUMNS as f32)).min(LARGEST_POINTS);
@@ -687,7 +752,7 @@ impl Receiver {
                 Ok(Some(Received {
                     kind: "key_shard",
                     file_name: format!("key_shard-{}-{}.pdf", opened.document_id(), opened.id()),
-                    pdf: key_shard_pdf(&shard, &codewords)?,
+                    pdf: key_shard_pdf(&shard, &codewords, None)?,
                 }))
             }
             Some("M") => {
@@ -707,7 +772,7 @@ impl Receiver {
                 Ok(Some(Received {
                     kind: "main_document",
                     file_name: format!("main_document-{}.pdf", main.id()),
-                    pdf: main_document_pdf(&main)?,
+                    pdf: main_document_pdf(&main, None)?,
                 }))
             }
             _ => Err("This hand-off code is of a kind this version does not know.".into()),

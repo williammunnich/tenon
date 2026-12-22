@@ -25,6 +25,7 @@ import init, {
   generate_secret,
   limits,
   qr_svg,
+  recovery_sheet,
   scan_rgba,
   self_test,
   version,
@@ -256,7 +257,7 @@ const scanners = [];
 
 /**
  * Shows one section and hides the others.
- * @param {string} name - "split", "receive", "recover" or "check".
+ * @param {string} name - "split", "receive", "recover", "how" or "check".
  * @returns {void}
  */
 function showTab(name) {
@@ -312,6 +313,13 @@ function showOverlay(title, codes) {
 
 /** The current split, or null. Holds the PDFs in memory until "forget". */
 let backupSet = null;
+
+/**
+ * The current break-glass copies. Each is a separate set (own keys, one main
+ * document, one key shard) that its one holder can open alone.
+ * @type {BackupSet[]}
+ */
+let breakGlassSets = [];
 
 /** Raw numbers from scribbles: x, y and time of every point. */
 let scribblePoints = [];
@@ -398,7 +406,44 @@ function generateSecret(maxBytes) {
 }
 
 /**
+ * Lists one set of documents (a main document and its key shards) with
+ * Save, Share and Hand-off buttons for each.
+ * @param {HTMLElement} list - The list element to fill.
+ * @param {BackupSet} set - The set to list.
+ * @param {string} filePrefix - Put in front of every file name ("" or "BREAK-GLASS-").
+ * @param {string} mainNote - One line under "Main document" saying what it is.
+ * @returns {void}
+ */
+function renderSet(list, set, filePrefix, mainNote) {
+  const summary = JSON.parse(set.summary());
+  list.replaceChildren();
+
+  const mainItem = make("li");
+  mainItem.append(make("strong", "Main document"), make("div", mainNote, "hint"));
+  addPdfButtons(mainItem, () => set.main_pdf(), filePrefix + "main_document-" + summary.document_id + ".pdf");
+  const mainHandoff = make("button", "Hand off by QR", "secondary");
+  mainHandoff.addEventListener("click", () =>
+    showOverlay("Main document " + summary.document_id, JSON.parse(set.main_handoff())));
+  mainItem.append(mainHandoff);
+  list.append(mainItem);
+
+  summary.shards.forEach((shard, index) => {
+    const item = make("li");
+    const title = summary.shards.length === 1 ? "Key shard" : "Key shard " + (index + 1);
+    item.append(make("strong", title + " (" + shard.id + ")"));
+    addPdfButtons(item, () => set.shard_pdf(index),
+      filePrefix + "key_shard-" + summary.document_id + "-" + shard.id + ".pdf");
+    const handoff = make("button", "Hand off by QR", "secondary");
+    handoff.addEventListener("click", () =>
+      showOverlay(title + ": show only to its holder", [set.shard_handoff(index)]));
+    item.append(handoff);
+    list.append(item);
+  });
+}
+
+/**
  * Splits the secret and lists the resulting documents with their buttons.
+ * Also makes as many separate break-glass copies as were asked for.
  * @returns {void}
  */
 function split() {
@@ -407,9 +452,16 @@ function split() {
   const secret = new TextEncoder().encode($("secret-input").value);
   const shardCount = Number($("shard-count").value);
   const quorumSize = Number($("quorum-size").value);
+  // Break-glass copies protect their own secret if one was typed, else the same secret.
+  const glassCount = Number($("glass-count").value) || 0;
+  const glassText = $("glass-secret").value;
+  const glassSecret = glassText ? new TextEncoder().encode(glassText) : secret;
   try {
+    if (glassCount < 0 || glassCount > 8) throw new Error("Make between 0 and 8 break-glass copies.");
     backupSet = new BackupSet(secret, quorumSize, shardCount, $("sealed").checked);
+    for (let i = 0; i < glassCount; i++) breakGlassSets.push(BackupSet.break_glass(glassSecret));
   } catch (error) {
+    forgetSplit(false);
     showError($("split-error"), error.message);
     return;
   }
@@ -417,27 +469,19 @@ function split() {
   const summary = JSON.parse(backupSet.summary());
   $("result-id").textContent = summary.document_id;
   $("result-quorum").textContent = summary.quorum_size;
-  const list = $("result-list");
-  list.replaceChildren();
+  $("result-total").textContent = summary.shards.length;
+  renderSet($("result-list"), backupSet, "", "The encrypted secret. Useless without enough key shards.");
 
-  const mainItem = make("li");
-  mainItem.append(make("strong", "Main document"), make("div", "The encrypted secret. Useless without enough key shards.", "hint"));
-  addPdfButtons(mainItem, () => backupSet.main_pdf(), "main_document-" + summary.document_id + ".pdf");
-  const mainHandoff = make("button", "Hand off by QR", "secondary");
-  mainHandoff.addEventListener("click", () =>
-    showOverlay("Main document " + summary.document_id, JSON.parse(backupSet.main_handoff())));
-  mainItem.append(mainHandoff);
-  list.append(mainItem);
-
-  summary.shards.forEach((shard, index) => {
-    const item = make("li");
-    item.append(make("strong", "Key shard " + (index + 1) + " (" + shard.id + ")"));
-    addPdfButtons(item, () => backupSet.shard_pdf(index), "key_shard-" + summary.document_id + "-" + shard.id + ".pdf");
-    const handoff = make("button", "Hand off by QR", "secondary");
-    handoff.addEventListener("click", () =>
-      showOverlay("Key shard " + (index + 1) + ": show only to its holder", [backupSet.shard_handoff(index)]));
-    item.append(handoff);
-    list.append(item);
+  $("glass-result").hidden = breakGlassSets.length === 0;
+  $("glass-what").textContent = glassText ? "the separate break-glass secret" : "the whole secret";
+  breakGlassSets.forEach((set, index) => {
+    const id = JSON.parse(set.summary()).document_id;
+    const heading = make("h4", "Copy " + (index + 1) + " ");
+    heading.append(make("span", id, "mono"));
+    const list = make("ul", "", "items");
+    renderSet(list, set, "BREAK-GLASS-" + (index + 1) + "-",
+      "With its one key shard, this opens the secret. Give both to this copy's holder only.");
+    $("glass-sets").append(heading, list);
   });
 
   $("split-result").hidden = false;
@@ -445,16 +489,20 @@ function split() {
 }
 
 /**
- * Drops the current split from memory.
+ * Drops the current split (and break-glass set) from memory.
  * @param {boolean} clearSecret - Also empty the secret box.
  * @returns {void}
  */
 function forgetSplit(clearSecret) {
   if (backupSet) backupSet.free();
+  breakGlassSets.forEach((set) => set.free());
   backupSet = null;
+  breakGlassSets = [];
   $("result-list").replaceChildren();
+  $("glass-sets").replaceChildren();
   $("split-result").hidden = true;
   if (clearSecret) {
+    $("glass-secret").value = "";
     $("secret-input").value = "";
     $("secret-input").dispatchEvent(new Event("input"));
     clearScribbles();
@@ -684,6 +732,12 @@ async function main() {
   $("recover-save").addEventListener("click", () => saveFile(recoveredBytes, "recovered-secret.bin", "application/octet-stream"));
   $("forget-recover").addEventListener("click", forgetRecovery);
   renderRecovery();
+
+  // How it works: show the exact text that is printed on every PDF.
+  const sheet = recovery_sheet();
+  $("sheet-text").textContent = sheet;
+  $("sheet-save").addEventListener("click", () =>
+    saveFile(new TextEncoder().encode(sheet), "tenon-recovery-steps.txt", "text/plain"));
 
   // Check
   $("selftest-button").addEventListener("click", () => {

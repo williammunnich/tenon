@@ -2,6 +2,20 @@
 
 Bigger choices, with the date, the reason, and what was rejected. Newest first.
 
+## 2026-12-21 · Break-glass is a separate sealed set, not a special shard
+
+- **Decided:** a break-glass copy is an independent backup that needs 1 shard and has 1 shard, with its own keys, marked "BREAK-GLASS COPY" on its recovery sheet. Any number (0 to 8) can be made in the same sitting as the normal split. They can protect the same secret or a different one typed into a second box.
+- **Why:** William wants a trusted outsider (a lawyer) to be able to open the vault if the owners cannot, with a key completely separate from the combined key, made at the same time, as many as wanted, to be sealed away.
+- **Why not a shard:** in Shamir's scheme every share is equal; a share that opens alone what others need two for does not exist. Giving the outsider two ordinary shards would work but ties them to the normal set.
+- **Which secret:** the recommended practice is a separate emergency account with its own password where the protected system supports several administrators (use is then logged under its own name and can be revoked alone); the same secret only where there is one password. The app supports both and says so. Source for the practice: general knowledge of cloud and password-manager guidance, `unverified` against current vendor documents.
+- **Rejected:** weighted or hierarchical secret sharing (a format change, away from paperback's audited-by-nobody-but-at-least-shared format); a limit of one copy.
+
+## 2026-12-21 · A worked example with real values lives in the repository
+
+- **Decided:** `examples/2-of-3` holds a real backup of a public secret: PDFs, page pictures, QR texts, codewords, and a README whose numbers are computed by the independent Python checker. `./build.sh example` remakes it.
+- **Why:** William asked for examples of encryption, decryption, PDFs and all the pages, with 3 keys. Real values let anyone test their own implementation.
+- **Cost:** about 4 MB of generated files in the repository, replaced wholesale on each run (keys are random).
+
 ## 2026-12-21 · Every PDF carries the full recovery steps, as extra pages of fine print
 
 - **Decided:** each PDF ends with a "how to recover without any software" sheet: byte layouts, the finite-field arithmetic, and the four steps, in plain language (not program code). One page on A4 (main document), two on A5 (key shards).
