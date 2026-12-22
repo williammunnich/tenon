@@ -118,8 +118,7 @@ for package in json.load(sys.stdin)["packages"]:
     } | python3 tools/check_printed_algorithm.py "$wordlist"
 }
 
-# Publishes the built app to the repository's gh-pages branch, which GitHub Pages serves.
-# (2026-12-21: the public address is not settled yet; see README, "Deploy".)
+# Publishes the built app to GitHub Pages: https://williammunnich.github.io/tenon/
 #
 # How: GitHub serves whatever is in the repository's "gh-pages" branch. This
 # makes a fresh one-commit branch holding only the contents of dist/ and

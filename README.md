@@ -119,7 +119,7 @@ After it has been opened once, the app works offline. On a phone, use "Add to Ho
 
 To check a hosted copy against the source: build it yourself and compare `dist/SHA256SUMS` with the files the host serves.
 
-**Not reachable yet (2026-12-21).** The built app is in this repository's `gh-pages` branch and GitHub Pages is switched on, but `https://williammunnich.github.io/tenon/` redirects to another domain that does not serve it. Until that is sorted out, build and run it yourself (`./build.sh serve`).
+The app is hosted on GitHub Pages: **https://williammunnich.github.io/tenon/** (live since 2026-12-21).
 
 `./build.sh publish` builds the app and replaces the site with the new build (it force-pushes a one-commit `gh-pages` branch that holds only the contents of `dist/`; no GitHub Actions workflow is used). It prints the source commit it was built from; that commit is also in the `gh-pages` commit message, so anyone can rebuild it and compare `SHA256SUMS`.
 
