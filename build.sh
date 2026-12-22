@@ -7,6 +7,7 @@
 #         ./build.sh build   build the web app into dist/
 #         ./build.sh serve   build, then serve dist/ at http://localhost:8377
 #         ./build.sh check-paper   prove the recovery steps printed on the PDFs work
+#         ./build.sh publish       build, then put dist/ on the public website (GitHub Pages)
 #         ./build.sh clean   delete dist/ and target/
 # @env    PORT   port for "serve" (default 8377)
 # @exit   0 on success; non-zero if a step fails (the script stops there)
@@ -117,14 +118,43 @@ for package in json.load(sys.stdin)["packages"]:
     } | python3 tools/check_printed_algorithm.py "$wordlist"
 }
 
+# Publishes the built app to GitHub Pages: https://williammunnich.github.io/tenon/
+#
+# How: GitHub serves whatever is in the repository's "gh-pages" branch. This
+# makes a fresh one-commit branch holding only the contents of dist/ and
+# replaces the old gh-pages branch with it (a forced push; that branch holds
+# nothing but generated files, so no work can be lost). No GitHub Actions
+# workflow is involved. This changes a public website: run it on purpose.
+run_publish() {
+    run_build
+    remote="$(git remote get-url origin)"
+    source_commit="$(git rev-parse --short HEAD)"
+    work="$(mktemp -d)"
+    cp -R dist/. "$work/"
+    # .nojekyll tells GitHub to serve the files as they are, with no processing.
+    touch "$work/.nojekyll"
+    (
+        cd "$work"
+        git init -q -b gh-pages
+        git add -A
+        git -c user.name="$(git -C "$OLDPWD" config user.name)" \
+            -c user.email="$(git -C "$OLDPWD" config user.email)" \
+            commit -q -m "Built app from source commit $source_commit"
+        git push -q --force "$remote" gh-pages
+    )
+    rm -rf "$work"
+    echo "Published source commit $source_commit. It can take a minute to appear."
+}
+
 case "${1:-}" in
     test)  run_tests ;;
     build) run_build ;;
     serve) run_serve ;;
     check-paper) run_check_paper ;;
+    publish) run_publish ;;
     clean) rm -rf dist target ;;
     *)
-        echo "usage: ./build.sh test|build|serve|check-paper|clean" >&2
+        echo "usage: ./build.sh test|build|serve|check-paper|publish|clean" >&2
         exit 2
         ;;
 esac

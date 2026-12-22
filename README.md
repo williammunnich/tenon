@@ -96,6 +96,7 @@ If Rust on your machine needs special settings (a `PATH`, `RUSTUP_HOME`), put `e
 ./build.sh build    # build the app into dist/
 ./build.sh serve    # build, then open http://localhost:8377
 ./build.sh check-paper   # prove the recovery steps printed on the PDFs work
+./build.sh publish       # build and put the app on the public website
 ./build.sh clean    # delete dist/ and target/
 ```
 
@@ -118,7 +119,9 @@ After it has been opened once, the app works offline. On a phone, use "Add to Ho
 
 To check a hosted copy against the source: build it yourself and compare `dist/SHA256SUMS` with the files the host serves.
 
-The app is not hosted anywhere yet.
+The app is hosted on GitHub Pages: **https://williammunnich.github.io/tenon/**
+
+`./build.sh publish` builds the app and replaces the site with the new build (it force-pushes a one-commit `gh-pages` branch that holds only the contents of `dist/`; no GitHub Actions workflow is used). It prints the source commit it was built from; that commit is also in the `gh-pages` commit message, so anyone can rebuild it and compare `SHA256SUMS`.
 
 Git remotes: `origin` is the public fork, https://github.com/williammunnich/tenon (branch `tenon`). `upstream` is paperback, https://github.com/cyphar/paperback, for fetching only.
 
