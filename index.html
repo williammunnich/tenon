@@ -1,0 +1,308 @@
+<!doctype html>
+<!--
+  index.html: the single page of the tenon web app.
+
+  Project: tenon (fork of paperback). Splits a secret into paper "key shards"
+  and puts them back together, entirely inside this page. Nothing is sent to
+  any server and nothing is stored on the device.
+
+  How the pieces fit:
+    index.html  this file: the screens (Split, Receive, Recover, How, Check)
+    style.css   how it looks
+    app.js      what the buttons do
+    pkg/        the Rust code compiled to WebAssembly (made by build.sh)
+    sw.js       keeps a copy of these files so the app opens with no network
+
+  @author Claude (Anthropic), written for and prompted by William Munnich
+  @date Last edited 2026-12-21
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!--
+    Content Security Policy: the browser itself enforces these limits.
+    - Scripts, styles and data may only come from this app's own files.
+    - "connect-src 'self'" means the page can fetch its own files (the .wasm)
+      and nothing else, so no code here can send a secret anywhere.
+    - 'wasm-unsafe-eval' is the standard permission needed to run WebAssembly.
+  -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#1f3a34">
+  <title>tenon</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="masthead">
+    <img src="icon.svg" alt="" width="44" height="44">
+    <div>
+      <h1>tenon</h1>
+      <p class="tagline">Split a secret into paper key shards. Runs only on this device.</p>
+    </div>
+  </header>
+
+  <p class="notice">Not yet reviewed by a person and not yet security audited. Do not trust it with a secret you cannot afford to lose or leak.</p>
+  <p id="online-warning" class="warning" hidden>This device is online. Turn on airplane mode before you enter a real secret.</p>
+  <p id="load-error" class="error" hidden></p>
+
+  <nav id="tabs" aria-label="Sections">
+    <button type="button" data-tab="split" class="active">Split</button>
+    <button type="button" data-tab="receive">Receive</button>
+    <button type="button" data-tab="recover">Recover</button>
+    <button type="button" data-tab="how">How</button>
+    <button type="button" data-tab="check">Check</button>
+  </nav>
+
+  <main>
+    <!-- SPLIT: turn one secret into a main document and key shards -->
+    <section id="tab-split">
+      <div class="card">
+        <h2><span class="step">1</span>The secret</h2>
+        <label for="secret-input">Type or paste the secret, or make a new one below.</label>
+        <textarea id="secret-input" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        <p id="secret-size" class="hint"></p>
+
+        <details id="generate-box">
+          <summary>Make a new random secret together</summary>
+          <p>Everything added below is mixed into one pool, together with this device's own random numbers. Use any of them, in any order, at the same time or one after another. Each one can only add randomness: if a single source is good, the secret is good.</p>
+
+          <h3>Scribble</h3>
+          <p class="hint">Pass the device round. Each person scribbles in the box.</p>
+          <canvas id="scribble-pad" width="600" height="260" aria-label="Scribble here"></canvas>
+          <p id="scribble-count" class="hint">0 points collected.</p>
+          <div class="actions"><button type="button" id="scribble-clear" class="secondary">Clear scribbles</button></div>
+
+          <h3>Type</h3>
+          <label for="entropy-text">Each person types anything: dice rolls, mashed keys, a sentence.</label>
+          <textarea id="entropy-text" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+
+          <h3>Camera</h3>
+          <p class="hint">Uses the grain of a few camera pictures. Point it at anything. The pictures are not kept.</p>
+          <div class="actions"><button type="button" id="entropy-camera" class="secondary">Add camera noise</button></div>
+
+          <h3>Other phones</h3>
+          <p class="hint">Each other person opens this app on their own phone, adds scribbles or typing there, and taps "Show my contribution". Scan their screen here. (A web page cannot link two phones by Bluetooth, and iPhone browsers have no Bluetooth at all, so the link is screen to camera.)</p>
+          <div class="actions"><button type="button" id="entropy-give" class="secondary">Show my contribution (I am helping another phone)</button></div>
+          <div id="entropy-scanner"></div>
+
+          <h3>Mixed in so far</h3>
+          <ul id="entropy-list" class="items"></ul>
+          <p id="entropy-error" class="error" hidden></p>
+          <div class="actions">
+            <button type="button" id="entropy-clear" class="secondary">Start over</button>
+            <button type="button" id="generate-button">Make secret</button>
+          </div>
+          <p class="hint">A new secret protects nothing until you set it as the password of the thing you are protecting.</p>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2><span class="step">2</span>The shards</h2>
+        <div class="row">
+          <label>Shards to make <input type="number" id="shard-count" min="1" max="32" value="3" inputmode="numeric"></label>
+          <label>Needed to recover <input type="number" id="quorum-size" min="1" max="32" value="2" inputmode="numeric"></label>
+        </div>
+        <p id="split-plain" class="hint" role="status"></p>
+        <label class="check"><input type="checkbox" id="sealed"> <span><strong>Sealed.</strong> No extra shards can ever be made for this split.</span></label>
+        <details id="glass-box">
+          <summary>Break-glass copies (sealed, for a lawyer or other trusted holder)</summary>
+          <p>Each copy is a separate set that its one holder can open alone, for the day the others cannot meet. Every copy has its own keys and shares nothing with the key shards above or with the other copies.</p>
+          <label>Copies to make <input type="number" id="glass-count" min="0" max="8" value="0" inputmode="numeric"></label>
+          <label for="glass-secret">A different secret for the break-glass copies (optional)</label>
+          <textarea id="glass-secret" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+          <p class="hint">Best when the system allows it: give break-glass its own emergency account with its own password, and put that password here. Then its use shows up in the logs under its own name and it can be cancelled alone. Leave empty to protect the same secret as above.</p>
+        </details>
+        <div class="actions">
+          <button type="button" id="split-button" class="primary">Split the secret</button>
+        </div>
+        <p id="split-error" class="error" hidden></p>
+        <p id="split-locked" class="hint" hidden>The secret and the numbers are locked while the documents below are in memory, so they cannot stop matching. To change anything, tap "Finish and forget everything" first.</p>
+      </div>
+
+      <div id="split-result" class="card" hidden>
+        <h2><span class="step">3</span>Hand out</h2>
+        <div id="verify-result" class="verdict" role="status">
+          <p id="verify-headline" class="verdict-headline"></p>
+          <ul id="verify-list"></ul>
+          <p class="hint">Checked on the documents as they are in this device's memory. To check a printed page, scan it in the Recover tab.</p>
+        </div>
+        <p>Backup <strong id="result-id" class="mono"></strong>: any <strong id="result-quorum"></strong> of the <strong id="result-total"></strong> key shards, plus the main document, recover the secret.</p>
+        <p class="hint">Every holder needs their own key shard <strong>and a copy of the main document</strong>. Without the main document the key shards recover nothing. Each line shows a tick once its document has been saved, shared or handed off.</p>
+        <ul id="result-list" class="items"></ul>
+        <p id="split-device-warning" class="warning" role="status" hidden></p>
+
+        <div id="glass-result" hidden>
+          <h3>Break-glass copies</h3>
+          <p class="warning">Each copy's two pages together open <span id="glass-what"></span>. Give each copy to its holder only, sealed. For two-person control, cut the codewords off the key shard and give them to someone else.</p>
+          <div id="glass-sets"></div>
+        </div>
+
+        <p class="hint">A hand-off code is a whole key shard. Show it only to the person who will hold it.</p>
+        <button type="button" id="forget-split" class="danger">Finish and forget everything</button>
+      </div>
+    </section>
+
+    <!-- RECEIVE: a holder scans their shard off the dealer's screen -->
+    <section id="tab-receive" hidden>
+      <div class="card">
+        <h2>Receive a document</h2>
+        <p>Scan the hand-off code on the other device. This device builds the PDF itself; nothing travels over a network.</p>
+        <div id="receive-scanner"></div>
+        <p id="receive-status" class="hint"></p>
+        <p id="receive-error" class="error" hidden></p>
+        <ul id="receive-list" class="items"></ul>
+      </div>
+    </section>
+
+    <!-- RECOVER: scan the pages, type the codewords, get the secret back -->
+    <section id="tab-recover" hidden>
+      <div class="card">
+        <h2><span class="step">1</span>Scan the pages</h2>
+        <p>Scan every QR code on the main document, and the "Shard" code on each key shard, in any order.</p>
+        <div id="recover-scanner"></div>
+        <details>
+          <summary>No camera? Paste the text instead</summary>
+          <textarea id="recover-paste" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+          <div class="actions"><button type="button" id="recover-paste-button" class="secondary">Add</button></div>
+        </details>
+        <p id="recover-message" class="hint"></p>
+        <p id="recover-error" class="error" hidden></p>
+      </div>
+
+      <div class="card">
+        <h2><span class="step">2</span>Progress</h2>
+        <ul id="recover-status" class="items"></ul>
+        <div id="recover-locked"></div>
+      </div>
+
+      <div class="card">
+        <h2><span class="step">3</span>The secret</h2>
+        <div class="actions"><button type="button" id="recover-button" class="primary" disabled>Recover the secret</button></div>
+        <div id="recover-result" hidden>
+          <p class="verdict ok verdict-headline">&#10003; Recovered. The key fitted and the secret passed its integrity check, so it is exactly what was split.</p>
+          <textarea id="recover-output" rows="4" readonly></textarea>
+          <p id="recover-note" class="hint"></p>
+          <div class="actions">
+            <button type="button" id="recover-copy" class="secondary">Copy</button>
+            <span id="recover-copy-note" class="hint" role="status"></span>
+            <button type="button" id="recover-save" class="secondary">Save as file</button>
+          </div>
+        </div>
+        <button type="button" id="forget-recover" class="danger">Forget everything</button>
+      </div>
+    </section>
+
+    <!-- HOW: the idea, the maths, and the full steps to redo it without this app -->
+    <section id="tab-how" hidden>
+      <div class="card prose">
+        <h2>The idea</h2>
+        <p>You have one secret, such as the password to a vault. You want no single person to be able to use it, and you want it to survive if someone loses their copy.</p>
+        <p>tenon locks the secret with a random key, then cuts the <em>key</em> into pieces called <strong>key shards</strong>. You choose how many pieces to make and how many are needed. With "2 of 3", any two holders can open the secret; one holder alone learns nothing at all, not even a hint.</p>
+      </div>
+
+      <div class="card prose">
+        <h2>What is on the paper</h2>
+        <ul>
+          <li><strong>Main document</strong> (one, A4): the secret, encrypted. It can be copied freely; without enough key shards it is noise.</li>
+          <li><strong>Key shard</strong> (one per holder, A5): one piece of the key, itself encrypted, as a QR code.</li>
+          <li><strong>Codewords</strong> (24 words at the bottom of each key shard): the key to that one shard. They can be cut off and kept apart from the QR code.</li>
+          <li><strong>Checksum codes</strong>: let a person compare pages by eye. Not needed to recover.</li>
+          <li><strong>Recovery steps</strong> (the last pages of every PDF, in small print): everything below, so the paper explains itself.</li>
+        </ul>
+      </div>
+
+      <div class="card prose">
+        <h2>How the maths works</h2>
+        <p>Two points fix a straight line. One point does not: endlessly many lines pass through it. That is the whole trick, invented by Adi Shamir in 1979.</p>
+        <p>To need <strong>2</strong> shards, draw a random straight line whose height at position 0 is the secret. Each shard is one other point on that line. Any two points give back the line, and so the height at 0. For <strong>3</strong> shards use a curve with one bend (a parabola), which needs three points; for N shards, a curve that needs N points.</p>
+        <p class="example">A toy example with small numbers, counting "around a clock" of 11 hours (so 12 is 1, and so on). Secret = 7. Random line: height = 7 + 3 &times; position.</p>
+        <table>
+          <thead><tr><th>Shard</th><th>Position</th><th>Height (7 + 3 &times; position, on the 11-clock)</th></tr></thead>
+          <tbody>
+            <tr><td>A</td><td>1</td><td>10</td></tr>
+            <tr><td>B</td><td>2</td><td>13 &rarr; 2</td></tr>
+            <tr><td>C</td><td>3</td><td>16 &rarr; 5</td></tr>
+          </tbody>
+        </table>
+        <p class="example">Recover from A (1, 10) and C (3, 5): secret = 10 &times; 3 &divide; (3 &minus; 1) + 5 &times; 1 &divide; (1 &minus; 3) = 15 &minus; 2.5 = 12.5. On the 11-clock that is 25 &divide; 2, and 25 is 3, and 3 &divide; 2 is 7 (because 2 &times; 7 = 14, which is 3). <strong>7</strong>, the secret. Shard A alone fits a line through every possible secret, so it tells nothing.</p>
+        <p>The real thing does exactly this, 4 bytes of the key at a time, with a kind of clock arithmetic on 32-bit numbers called GF(2<sup>32</sup>), where adding is XOR. The exact rules are in the steps below.</p>
+        <h3>The layers</h3>
+        <ol>
+          <li>A random 256-bit key encrypts the secret (ChaCha20-Poly1305). That is the main document.</li>
+          <li>The key is split into shards (Shamir's Secret Sharing).</li>
+          <li>Each shard is encrypted with its own random key, printed as 24 codewords.</li>
+          <li>Everything is signed (Ed25519), so a swapped or altered page is caught instead of giving a wrong answer.</li>
+        </ol>
+        <h3>Break-glass</h3>
+        <p>One ordinary shard can never open a secret that needs two; that is the point of the maths. So a "break-glass" holder gets something different: a separate set with its own keys, its own main document and a single key shard. You can make several, one per holder. Whoever holds both pages of a copy can open it, so keep them sealed, and consider cutting off the codewords for a second person to hold.</p>
+        <p>Where the system you are protecting allows more than one administrator, give break-glass its own emergency account and put <em>that</em> account's password in the break-glass copies. Then its use is logged under its own name and it can be cancelled without touching anything else. Where there is only one password, the copies protect the same secret.</p>
+      </div>
+
+      <div class="card prose">
+        <h2>Recreate it from scratch</h2>
+        <p>These are the complete steps to read the QR codes and decrypt the secret with any programming language, with no part of tenon. The same text is printed at the end of every PDF. It has been checked by a separate program written only from this text.</p>
+        <div class="actions"><button type="button" id="sheet-save" class="secondary">Save as text file</button></div>
+        <pre id="sheet-text" tabindex="0"></pre>
+        <p class="hint">A worked example with real numbers, three key shards and every page as a picture is in the source repository, in the folder <span class="mono">examples/2-of-3</span>.</p>
+      </div>
+    </section>
+
+    <!-- CHECK: prove this copy of the app works, and say what it is -->
+    <section id="tab-check" hidden>
+      <div class="card">
+        <h2>Check this copy</h2>
+        <p>Runs the whole process with a throwaway secret: split, draw QR codes, read them back, recover, and refuse wrong input.</p>
+        <div class="actions"><button type="button" id="selftest-button" class="primary">Run self test</button></div>
+        <p id="selftest-result" class="hint"></p>
+      </div>
+
+      <div class="card">
+        <h2>Is this the right version for my page?</h2>
+        <p>The paper format may change in later versions. Every page says which version made it, in a small QR code at the top of its recovery steps. Scan that code here (or any other code on the page) to learn whether this copy can read the page.</p>
+        <p class="hint">This copy is <span id="version-line"></span>.</p>
+        <div id="version-scanner"></div>
+        <div id="version-result" class="verdict" hidden><p id="version-headline" class="verdict-headline"></p></div>
+        <p class="hint">Simple rule: when you make shards, save a copy of the app you made them with (the source link below, at the version shown here) and keep it with the paper. Then the right version is always at hand.</p>
+      </div>
+
+      <div class="card prose">
+        <h2>What this is</h2>
+        <ul>
+          <li>A fork of <strong>paperback</strong> by Aleksa Sarai. The cryptography is paperback's, unchanged. Documents made here can be read by paperback and the other way round.</li>
+          <li>Free software under the GNU GPL, version 3 or later. No warranty.</li>
+          <li>The paper format is experimental and may change: keep a copy of this exact version with your shards.</li>
+          <li>Written with an AI assistant (Claude, by Anthropic), prompted and directed by William Munnich. See AI-DISCLOSURE.md in the source.</li>
+        </ul>
+        <h2>What it does not protect against</h2>
+        <ul>
+          <li>A phone or browser that is already compromised. For high-value secrets use an offline computer.</li>
+          <li>The person who runs "Split" sees the whole secret.</li>
+          <li>Anyone who photographs a key shard page has that shard.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Source code, examples and how to build it yourself: <a href="https://github.com/williammunnich/tenon" rel="noopener noreferrer">github.com/williammunnich/tenon</a></p>
+    <p class="hint">tenon version <span id="version"></span> &middot; GNU GPL v3 or later &middot; a fork of paperback</p>
+  </footer>
+
+  <!-- Full-screen QR code for a hand-off. Filled in by app.js. -->
+  <div id="overlay" hidden>
+    <p id="overlay-title"></p>
+    <div id="overlay-qr"></div>
+    <p id="overlay-step" class="hint"></p>
+    <div class="actions">
+      <button type="button" id="overlay-next" class="secondary" hidden>Next code</button>
+      <button type="button" id="overlay-close" class="primary">Done</button>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

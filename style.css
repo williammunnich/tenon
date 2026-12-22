@@ -1,0 +1,323 @@
+/*
+ * style.css: how the tenon web app looks.
+ *
+ * Project: tenon (fork of paperback).
+ * Plain CSS, no framework, no web fonts (nothing is loaded from anywhere).
+ * Built for a phone held upright; also fine on a laptop. Colours follow the
+ * system light/dark setting.
+ *
+ * The look: warm paper, dark green ink, cards with numbered steps. It is meant
+ * to feel like a careful paper form, because the product is paper.
+ *
+ * @author Claude (Anthropic), written for and prompted by William Munnich
+ * @date Last edited 2026-12-21
+ */
+
+/* Colours and sizes in one place. The dark set replaces them further down. */
+:root {
+  --bg: #f4f1ea;
+  --card: #fffdf9;
+  --text: #1d1f1c;
+  --muted: #62645d;
+  --line: #ddd8ca;
+  --accent: #1f3a34;
+  --accent-soft: #e3ece8;
+  --accent-text: #ffffff;
+  --danger: #8c2f22;
+  --warn-bg: #fff3cd;
+  --warn-text: #5c4400;
+  --notice-bg: #f6e3df;
+  --ok-bg: #dff1e4;
+  --ok-text: #14532d;
+  --radius: 0.75rem;
+  --shadow: 0 1px 2px rgba(30, 30, 20, 0.06), 0 4px 14px rgba(30, 30, 20, 0.05);
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131513;
+    --card: #1d201d;
+    --text: #ecebe6;
+    --muted: #a3a49c;
+    --line: #353833;
+    --accent: #8fc7b6;
+    --accent-soft: #24322e;
+    --accent-text: #10201c;
+    --danger: #e58f81;
+    --warn-bg: #4a3b0c;
+    --warn-text: #ffe9a6;
+    --notice-bg: #47201b;
+    --notice-text: #ffd4cc;
+    --ok-bg: #173a24;
+    --ok-text: #b9f0c8;
+    --shadow: none;
+  }
+}
+
+* { box-sizing: border-box; }
+
+/* The "hidden" attribute must always win, also over rules like "video { display: block }". */
+[hidden] { display: none !important; }
+
+/* env(safe-area-inset-*) keeps content clear of the iPhone notch and home bar. */
+body {
+  margin: 0 auto;
+  max-width: 42rem;
+  padding: 1rem max(1rem, env(safe-area-inset-right)) calc(2rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  background: var(--bg);
+  color: var(--text);
+  font: 1rem/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* ---------- Top of the page ---------- */
+
+.masthead { display: flex; gap: 0.85rem; align-items: center; margin-bottom: 0.9rem; }
+.masthead img { border-radius: 0.7rem; box-shadow: var(--shadow); }
+h1 { margin: 0; font-size: 1.7rem; letter-spacing: -0.02em; line-height: 1.1; }
+.tagline { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.95rem; }
+
+.notice, .warning {
+  margin: 0 0 0.6rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.55rem;
+  font-size: 0.9rem;
+}
+.notice { background: var(--notice-bg); color: var(--notice-text); }
+.warning { background: var(--warn-bg); color: var(--warn-text); }
+.hint { color: var(--muted); font-size: 0.9rem; }
+.error { color: var(--danger); font-weight: 600; }
+.mono { font-family: var(--mono); }
+
+/* ---------- Section buttons: one rounded bar, stays in view while scrolling ---------- */
+
+nav {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 5;
+  display: flex;
+  gap: 0.2rem;
+  margin: 0.9rem 0 1rem;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+nav button {
+  flex: 1;
+  min-height: 2.5rem;
+  margin: 0;
+  padding: 0.3rem 0.2rem;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+nav button.active { background: var(--accent); color: var(--accent-text); }
+
+/* ---------- Cards and headings ---------- */
+
+.card {
+  margin-bottom: 1rem;
+  padding: 1rem 1.1rem 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.card > :last-child { margin-bottom: 0; }
+h2 { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.6rem; font-size: 1.15rem; }
+.card h2:not(:first-child) { margin-top: 1.4rem; }
+h3 { margin: 1.3rem 0 0.4rem; font-size: 1rem; }
+p { margin: 0 0 0.7rem; }
+
+/* The numbered circle in front of a step heading. */
+.step {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+/* ---------- Buttons ---------- */
+
+/* 2.75rem is about 44 px: the smallest size a thumb hits reliably. */
+button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: 0.6rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:disabled { opacity: 0.4; cursor: default; }
+button:focus-visible, a:focus-visible, summary:focus-visible, pre:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+button.primary { padding-inline: 1.4rem; }
+button.secondary {
+  border: 1px solid var(--line);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+button.danger {
+  display: block;
+  width: 100%;
+  margin-top: 1.2rem;
+  border: 1px solid var(--danger);
+  background: transparent;
+  color: var(--danger);
+}
+/* A row of buttons that wraps on narrow screens. */
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.7rem 0; }
+ul.items li button { margin: 0.55rem 0.4rem 0 0; }
+
+/* ---------- Form fields ---------- */
+
+textarea, input[type="number"] {
+  width: 100%;
+  margin-top: 0.3rem;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--bg);
+  color: var(--text);
+  font: 1rem/1.4 var(--mono);
+}
+textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+label { display: block; margin-top: 0.5rem; font-size: 0.95rem; }
+label.check { display: flex; gap: 0.6rem; align-items: flex-start; margin-top: 0.8rem; }
+label.check input { flex: none; width: 1.2rem; height: 1.2rem; margin-top: 0.15rem; accent-color: var(--accent); }
+.row { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+.row > label { flex: 1; min-width: 9rem; }
+
+details {
+  margin-top: 0.8rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px dashed var(--line);
+  border-radius: 0.6rem;
+}
+summary { font-weight: 600; cursor: pointer; }
+details[open] summary { margin-bottom: 0.5rem; }
+
+/* touch-action: none stops the page from scrolling while someone scribbles. */
+#scribble-pad {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px dashed var(--muted);
+  border-radius: 0.6rem;
+  background: var(--bg);
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* ---------- Lists of documents and progress lines ---------- */
+
+ul.items { margin: 0.6rem 0; padding: 0; list-style: none; }
+ul.items > li {
+  margin-bottom: 0.55rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 0.55rem;
+  background: var(--bg);
+}
+ul.items code { font: 0.82rem var(--mono); word-break: break-all; }
+#glass-sets ul.items > li { border-left-color: var(--danger); }
+#glass-sets h4 { margin: 0.9rem 0 0.2rem; font-size: 0.95rem; }
+
+/* ---------- Verdicts: a green tick or a red cross, with the list of checks ---------- */
+
+.verdict { margin: 0 0 0.9rem; padding: 0.7rem 0.85rem; border-radius: 0.55rem; }
+.verdict.ok { background: var(--ok-bg); color: var(--ok-text); }
+.verdict.bad { background: var(--notice-bg); color: var(--notice-text); }
+.verdict-headline { margin: 0; font-weight: 700; font-size: 1.02rem; }
+.verdict ul { margin: 0.5rem 0; padding: 0; list-style: none; font-size: 0.9rem; }
+.verdict li { margin-bottom: 0.2rem; }
+.verdict .hint { margin: 0; color: inherit; opacity: 0.8; font-size: 0.82rem; }
+#entropy-list li.done { border-left-color: var(--ok-text); }
+
+/* ---------- Explanations (the How and Check tabs) ---------- */
+
+.prose ul, .prose ol { margin: 0 0 0.7rem; padding-left: 1.25rem; }
+.prose li { margin-bottom: 0.35rem; }
+.example { padding-left: 0.8rem; border-left: 3px solid var(--accent); }
+table { width: 100%; margin: 0 0 0.8rem; border-collapse: collapse; font-size: 0.92rem; }
+th, td { padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--line); text-align: left; }
+th { color: var(--muted); font-weight: 600; }
+
+/* The recovery steps, exactly as printed. Scrolls sideways on a phone
+   so the columns of the original stay lined up. */
+pre {
+  margin: 0 0 0.7rem;
+  padding: 0.8rem;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--bg);
+  font: 0.72rem/1.45 var(--mono);
+}
+
+/* ---------- Camera preview ---------- */
+
+video {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  margin-top: 0.6rem;
+  border-radius: 0.6rem;
+  background: #000;
+}
+
+/* ---------- Bottom of the page ---------- */
+
+footer { margin-top: 1.5rem; text-align: center; font-size: 0.92rem; }
+footer p { margin-bottom: 0.3rem; }
+a { color: var(--accent); font-weight: 600; }
+
+/* ---------- Full-screen hand-off code. Always black on white so cameras can read it. ---------- */
+
+#overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1rem;
+  background: #ffffff;
+  color: #000000;
+  text-align: center;
+}
+#overlay[hidden] { display: none; }
+#overlay-title { margin: 0; font-size: 1.1rem; font-weight: 700; }
+#overlay-qr { width: min(92vw, 68vh); }
+#overlay-qr svg { display: block; width: 100%; height: auto; }
+#overlay .hint { color: #444444; }
+#overlay .actions { justify-content: center; }
+#overlay button.primary { background: #1f3a34; color: #ffffff; }
+#overlay button.secondary { background: #eeeeee; color: #000000; border-color: #cccccc; }
+
+/* A tick after a document's name once it was saved, shared or handed off. */
+.done-mark { color: var(--green, #1f6f43); font-weight: 600; }
+
+/* The "what to do next" line of the recovery progress list. */
+.next-step { font-weight: 600; list-style: "\2192  "; }
+
+/* Locked fields (while a split is in memory) should look locked. */
+textarea[readonly]:not(#recover-output), input:disabled, button:disabled { opacity: 0.6; }
